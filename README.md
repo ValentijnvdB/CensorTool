@@ -109,6 +109,7 @@ python main.py <mode> [arguments]
 | `http` (`https`) | Start the HTTP server. | [http](docs/modes/http.md) |
 | `init` | Create the data folders. | |
 | `validate` | Check which features work on this machine. | [validate](docs/modes/validate.md) |
+| `labels` | Print the labels the profile's models produce (after an `ALL VALID LABELS:` line, one per line) and exit. | |
 
 Arguments for every mode:
 

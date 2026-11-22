@@ -220,6 +220,25 @@ def select_profile() -> str:
         sys.exit(130)
 
 
+def print_labels():
+    """Print every label the profile's models can produce (the labels usable in censor_config.yml), one per line."""
+    import os
+    from app.config import make_image_pipeline
+
+    # Loading the models prints to stdout (also from the C++ backend): send it to stderr so stdout holds only labels.
+    sys.stdout.flush()
+    stdout_fd = os.dup(1)
+    os.dup2(2, 1)
+    try:
+        pipeline = make_image_pipeline(max_workers=1)
+    finally:
+        sys.stdout.flush()
+        os.dup2(stdout_fd, 1)
+        os.close(stdout_fd)
+    print('ALL VALID LABELS:')
+    print('\n'.join(sorted(pipeline.labels)), flush=True)
+
+
 def get_mode_overview():
     return (
         "'file': censor images and videos from file. "
@@ -228,7 +247,8 @@ def get_mode_overview():
         "'overlay': censor windows in place (Linux/X11; Windows untested). "
         "'http': start the http server. "
         "'init': create the data folders. "
-        "'validate': check which modes work on this machine."
+        "'validate': check which modes work on this machine. "
+        "'labels': print 'ALL VALID LABELS:' and then the labels of the profile's models (one per line), and exit."
     )
 
 
@@ -342,6 +362,10 @@ def main():
         parser.error(str(e))
 
     setup_logging(args.debug)
+
+    if args.mode == 'labels':
+        print_labels()
+        return
 
     input_path = Path(args.input)
     output_path = Path(args.output)
