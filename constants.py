@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 global_min_prob = 0.30
@@ -13,7 +14,8 @@ install_dir = Path(__file__).parent.absolute().resolve()
 
 # The instance: all user data and user-editable files (data, configs, models, cache, certs) are relative to the
 # working directory, so running from another directory gives a separate instance with the same install.
-instance_dir = Path.cwd().absolute().resolve()
+# CENSORTOOL_HOME overrides it, so the same instance is used wherever the program is run from.
+instance_dir = Path(os.environ.get('CENSORTOOL_HOME') or Path.cwd()).expanduser().absolute().resolve()
 
 data_root = instance_dir / 'data'
 uncensored_path = data_root / 'uncensored'

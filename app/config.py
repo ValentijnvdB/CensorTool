@@ -274,6 +274,7 @@ def apply_comfy_settings(config: Any, override: bool) -> Any:
         for key in COMFY_KEYS:
             if override or key not in style:
                 style[key] = values[key]
+        style['comfy_workflow'] = str(constants.instance_dir / str(style['comfy_workflow']))
     return config
 
 
