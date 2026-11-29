@@ -32,7 +32,7 @@ feature_overrides:
 ## Labels
 
 `features_to_censor` lists the labels to censor. These are the labels the models in
-[pipeline.yml](pipeline_config.md) produce. `python main.py labels -p <profile>` prints them, one per line after an `ALL VALID LABELS:` line. A model only runs when the censor config needs one of its labels.
+[pipeline.yml](pipeline_config.md) produce. `python main.py get labels -p <profile>` prints them, one per line after an `ALL VALID LABELS:` line. A model only runs when the censor config needs one of its labels.
 
 **Nevermore** (the default model):
 

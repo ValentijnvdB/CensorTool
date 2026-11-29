@@ -220,8 +220,19 @@ def select_profile() -> str:
         sys.exit(130)
 
 
+GET_TARGETS = ('labels', 'profiles')
+
+
+def print_profiles():
+    """Print the names of the profiles in the configs directory, one per line after a header line."""
+    from app.config import list_profiles
+    print('ALL PROFILES:')
+    print('\n'.join(list_profiles()), flush=True)
+
+
 def print_labels():
-    """Print every label the profile's models can produce (the labels usable in censor_config.yml), one per line."""
+    """Print every label the profile's models can produce (the labels usable in censor_config.yml), one per line
+    after a header line."""
     import os
     from app.config import make_image_pipeline
 
@@ -248,13 +259,16 @@ def get_mode_overview():
         "'http': start the http server. "
         "'init': create the data folders. "
         "'validate': check which modes work on this machine. "
-        "'labels': print 'ALL VALID LABELS:' and then the labels of the profile's models (one per line), and exit."
+        "'get': print a list and exit: 'get labels' (the labels of the profile's models, usable in the censor "
+        "config) or 'get profiles' (the available profiles)."
     )
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("mode", default='http', help=f"The mode to use. {get_mode_overview()}")
+    parser.add_argument("target", nargs='?', default=None, metavar='WHAT',
+                        help=f"For get mode: what to print, one of {', '.join(GET_TARGETS)}.")
     parser.add_argument('-i', '--input', default=constants.uncensored_path, help='Path to input file or directory.')
     parser.add_argument('-o', '--output', default=constants.censored_path, help='Path to output directory.')
 
@@ -321,7 +335,7 @@ def main():
     validate_parser.add_argument('--all-profiles', action='store_true',
                                  help='Check every profile in configs/ instead of one.')
 
-    parser.usage = '%(prog)s mode [options] [-- command ...]'
+    parser.usage = '%(prog)s mode [WHAT] [options] [-- command ...]'
     parser.epilog = ("overlay mode: everything after -- is a program to start and censor, e.g. "
                      "'python main.py overlay -- celluloid --new-window video.mp4'.")
     argv, command = split_command(sys.argv[1:])
@@ -349,8 +363,18 @@ def main():
     if args.all_profiles and args.profile is not None:
         parser.error("use either --profile or --all-profiles, not both")
 
+    if args.mode == 'get':
+        if args.target not in GET_TARGETS:
+            parser.error(f"get mode needs what to get: one of {', '.join(GET_TARGETS)}")
+    elif args.target is not None:
+        parser.error(f"unexpected argument {args.target!r} (only get mode takes one)")
+
     if args.mode == 'validate':
         run_validate(args, argv)
+
+    if args.mode == 'get' and args.target == 'profiles':
+        print_profiles()
+        return
 
     # Initialize the censor app
     profile = args.profile if args.profile is not None else select_profile()
@@ -363,7 +387,7 @@ def main():
 
     setup_logging(args.debug)
 
-    if args.mode == 'labels':
+    if args.mode == 'get':
         print_labels()
         return
 
