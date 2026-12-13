@@ -149,12 +149,21 @@ def resolve_profile_files(profile: str | Path | None = None,
 
 
 def load_pipeline_spec(path: Path | str) -> dict[str, Any]:
-    """Read a pipeline.yml and make the relative model paths in it relative to the working directory."""
+    """
+    Read a pipeline.yml and make the relative model paths in it relative to the working directory. Models (and
+    landmarks) with 'enabled: false' are left out; the 'enabled' key itself is not passed on to the backend.
+    """
     with open(path, 'r') as f:
-        spec = yaml.safe_load(f) or {}
+        return pipeline_spec_from_dict(yaml.safe_load(f) or {})
+
+
+def pipeline_spec_from_dict(spec: dict[str, Any]) -> dict[str, Any]:
+    """load_pipeline_spec for a pipeline.yml that has been read already (a copy is returned)."""
+    spec = dict(spec)
 
     def resolve(entry: dict) -> dict:
         entry = dict(entry)
+        entry.pop('enabled', None)
         if 'path' in entry:
             model_path = Path(entry['path'])
             if not model_path.is_absolute():
@@ -162,10 +171,15 @@ def load_pipeline_spec(path: Path | str) -> dict[str, Any]:
             entry['path'] = str(model_path.resolve())
         return entry
 
+    def enabled(entry: Any) -> bool:
+        return not (isinstance(entry, dict) and entry.get('enabled', True) is False)
+
     if spec.get('models'):
-        spec['models'] = [resolve(m) for m in spec['models']]
-    if spec.get('landmarks'):
-        spec['landmarks'] = resolve(spec['landmarks'])
+        spec['models'] = [resolve(m) if isinstance(m, dict) else m for m in spec['models'] if enabled(m)]
+    if spec.get('landmarks') is not None:
+        spec['landmarks'] = resolve(spec['landmarks']) if enabled(spec['landmarks']) else None
+        if spec['landmarks'] is None:
+            del spec['landmarks']
     return spec
 
 
@@ -542,7 +556,15 @@ def load_config(path: Path | str) -> Config:
     """
     with open(path, 'r') as f:
         config_dict = yaml.safe_load(f)
+    return config_from_dict(config_dict, path)
 
+
+def config_from_dict(config_dict: Any, path: Path | str = 'config.yml') -> Config:
+    """
+    load_config for a config.yml that has been read already; path is only used in messages.
+
+    :raises ValueError: if it is not valid.
+    """
     if not isinstance(config_dict, dict):
         raise ValueError(f"'{path}' is empty or not a mapping.")
 
@@ -626,7 +648,11 @@ def load_pipeline_runtime(path: Path | str) -> tuple[int, int, str]:
     """
     with open(path, 'r') as f:
         spec = yaml.safe_load(f) or {}
+    return pipeline_runtime_from_dict(spec, path)
 
+
+def pipeline_runtime_from_dict(spec: dict[str, Any], path: Path | str = 'pipeline.yml') -> tuple[int, int, str]:
+    """load_pipeline_runtime for a pipeline.yml that has been read already; path is only used in messages."""
     try:
         backend_name = backend.normalize(spec.get('backend'))
     except BackendError as e:

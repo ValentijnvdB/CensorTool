@@ -40,6 +40,7 @@ detect or segment variants. Class names, input size and output format are read f
 |------------------|----------------|-------------|
 | `path`           | -              | Path to the `.onnx` file. Required. |
 | `name`           | file name      | Name of the model, used in logs, results and the cache. Must be unique; `landmarks` is reserved. |
+| `enabled`        | `true`         | `false` switches the model off: it is not loaded and its labels are not available, but it stays in the file. |
 | `device`         | top-level      | `cpu`, `cuda` or `cuda:N` for this model. |
 | `threads`        | top-level      | CPU threads for this model. |
 | `resize`         | `letterbox`    | How images are fitted to the model input. `letterbox`: keep the aspect ratio and pad. `stretch`: resize, ignoring the aspect ratio. `rect`: keep the aspect ratio and pad only to a multiple of 32 (models with a dynamic input size only, e.g. NudeNet). |
@@ -81,6 +82,7 @@ landmarks:
 | `path`           | -         | Path to the PFLD `.onnx` file. Required. |
 | `run_on`         | -         | Maps face labels to the eye label to produce. Required. NudeNet has two face labels: `{FACE_FEMALE: EYES_FEMALE, FACE_MALE: EYES_MALE}`. |
 | `min_face_score` | `0.05`    | Faces below this score are skipped. |
+| `enabled`        | `true`    | `false` switches the eye bars off. |
 | `device`         | top-level | Device for this model. |
 | `threads`        | top-level | CPU threads for this model. |
 
