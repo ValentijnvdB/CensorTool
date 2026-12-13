@@ -1,0 +1,11 @@
+# Describes the style's options for the GUI's settings form (see docs/censor_config.md, options.yml).
+radius:
+  type: int
+  default: 12
+  min: 1
+  description: How far pixels are scattered.
+blur:
+  type: int
+  default: 9
+  min: 0
+  description: Softening afterwards, 0 for none.

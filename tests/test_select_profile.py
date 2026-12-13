@@ -59,6 +59,11 @@ def test_profiles_are_listed_alphabetically(profiles_dir):
     assert app.config.list_profiles() == ['custom', 'Nudity', 'privacy']
 
 
+def test_folders_starting_with_underscore_are_not_profiles(profiles_dir):
+    profiles_dir('privacy', '_gui', 'nudity')
+    assert app.config.list_profiles() == ['nudity', 'privacy']
+
+
 def test_no_profile_uses_first_alphabetically_with_warning(profiles_dir, warnings):
     root = profiles_dir('privacy', 'nudity')
     assert resolve_profile_dir(None) == root / 'nudity'

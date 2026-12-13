@@ -1,0 +1,51 @@
+"""GUI-wide state, kept between runs in configs/_gui/gui.yml."""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any, Optional
+
+from . import paths
+from .censor import COPY_PARTS
+from .files import read_yaml_dict, write_yaml
+from .modes import MODES, complete_values
+
+
+@dataclass
+class GuiState:
+    mode: str = 'file'
+    profile: Optional[str] = None
+    mode_values: dict[str, dict[str, Any]] = field(default_factory=dict)  # mode -> its settings
+    copy_parts: list[str] = field(default_factory=lambda: list(COPY_PARTS))
+    hide_disabled: bool = False
+    sidebar_collapsed: bool = False
+
+    def values_for(self, mode: str) -> dict[str, Any]:
+        return complete_values(mode, self.mode_values.get(mode))
+
+    def to_dict(self) -> dict[str, Any]:
+        return dict(self.__dict__)
+
+    @classmethod
+    def from_dict(cls, d: dict) -> 'GuiState':
+        state = cls()
+        if d.get('mode') in MODES:
+            state.mode = d['mode']
+        if isinstance(d.get('profile'), str):
+            state.profile = d['profile']
+        if isinstance(d.get('mode_values'), dict):
+            state.mode_values = {m: dict(v) for m, v in d['mode_values'].items()
+                                 if m in MODES and isinstance(v, dict)}
+        if isinstance(d.get('copy_parts'), list):
+            state.copy_parts = [p for p in COPY_PARTS if p in d['copy_parts']]
+        for key in ('hide_disabled', 'sidebar_collapsed'):
+            if isinstance(d.get(key), bool):
+                setattr(state, key, d[key])
+        return state
+
+
+def load() -> GuiState:
+    return GuiState.from_dict(read_yaml_dict(paths.state_file()))
+
+
+def save(state: GuiState) -> None:
+    write_yaml(paths.state_file(), state.to_dict())

@@ -212,6 +212,26 @@ An example of both files to copy is in [examples/custom_censor_style/frosted_gla
 - A style is code that the program runs with your permissions: only put styles you trust in the folder. HTTP
   clients can pick a style by name, but they can't change the folder or the plugin that is loaded.
 
+#### options.yml (optional, for the GUI)
+
+The GUI builds a settings form for a custom style from an `options.yml` next to `style.py` / `style.cpp`. Without
+one it shows a plain key/value editor. The backends don't read it. Each key is an option:
+
+```yaml
+radius:
+  type: int          # int, float, bool, str, color ([R, G, B]), choice or list (of strings)
+  default: 12
+  min: 1             # optional, int and float
+  max: 50            # optional, int and float
+  label: Radius      # optional, default: the key with '_' as spaces, capitalized
+  description: How far pixels are scattered.   # optional, shown as a tooltip
+mode:
+  type: choice
+  choices: [fine, coarse]   # default: the first choice
+```
+
+An entry the GUI can't use is skipped with a warning.
+
 ## Shapes
 
 | Shape       | Description |

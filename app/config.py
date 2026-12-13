@@ -81,10 +81,13 @@ class Config:
 
 
 def list_profiles() -> list[str]:
-    """Names of the profiles in the configs directory, alphabetically."""
+    """
+    Names of the profiles in the configs directory, alphabetically.
+    Folders whose name starts with '_' are not profiles (e.g. '_gui', where the GUI keeps its own settings).
+    """
     if not constants.profiles_path.is_dir():
         return []
-    names = [p.name for p in constants.profiles_path.iterdir() if p.is_dir()]
+    names = [p.name for p in constants.profiles_path.iterdir() if p.is_dir() and not p.name.startswith('_')]
     return sorted(names, key=lambda name: (name.lower(), name))
 
 

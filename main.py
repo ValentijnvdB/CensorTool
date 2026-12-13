@@ -10,6 +10,7 @@ import constants
 import init
 from app import init_app
 from app.config import ProfileError
+from app.progress import FORMATS as PROGRESS_FORMATS
 
 
 def format_time(total_ms: float) -> str:
@@ -83,19 +84,25 @@ def parse_input_path(input_path: Path, recursive: bool) -> dict[Literal['imgs', 
     return files
 
 
-def censor_files(input_path: Path, output_path: Path, recursive: bool, **kwargs):
+def censor_files(input_path: Path, output_path: Path, recursive: bool, progress_format: str = 'bar', **kwargs):
     from app.image import censor_images
+    from app.progress import Progress
     from app.video import censor_videos
 
     try:
         input_files = parse_input_path(input_path, recursive)
     except Exception as e:
         logger.error(e)
+        if progress_format == 'json':
+            sys.exit(1)  # a program reading the progress must not mistake this for an empty run
         return
 
     start_time = time.perf_counter_ns()
     images = input_files['imgs']
     videos = input_files['videos']
+    progress = Progress(enabled=progress_format == 'json')
+    progress.start(len(images), len(videos))
+    kwargs['progress'] = progress
 
     if len(images) > 0:
         logger.info("Censoring images...")
@@ -105,6 +112,7 @@ def censor_files(input_path: Path, output_path: Path, recursive: bool, **kwargs)
         logger.info("Censoring videos...")
         censor_videos(input_files['videos'], output_path, **kwargs)
         logger.info("Done with videos.")
+    progress.done()
 
     stop_time = time.perf_counter_ns()
     total_ms = (stop_time - start_time) / 1000000
@@ -342,6 +350,10 @@ def main():
                         help='Whether to only analyze the images and videos (does not apply censoring).')
     flags_parser.add_argument("-r", "--recursive", action='store_true', help="Recursively censor all files subdirectories of the input directory.")
     flags_parser.add_argument('--debug', action='store_true', help='Whether to enable debug mode.')
+    flags_parser.add_argument('--progress', default='bar', choices=PROGRESS_FORMATS,
+                              help="File mode: 'bar' shows a progress bar, 'json' prints one machine-readable line "
+                                   "per finished file instead (for programs that run CensorTool, see "
+                                   "app/progress.py).")
 
     # server arguments
     server_parser = parser.add_argument_group(title='Server arguments')
@@ -477,7 +489,8 @@ def main():
             override_cache=args.override_cache,
             skip_existing=args.skip_existing,
             only_analyze=args.only_analyze,
-            censor_config=args.censor_config
+            censor_config=args.censor_config,
+            progress_format=args.progress,
         )
 
     elif args.mode in ['http', 'https']:

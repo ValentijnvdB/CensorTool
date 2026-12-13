@@ -8,6 +8,7 @@ from loguru import logger
 
 import constants
 from ..config import *
+from ..progress import Progress
 
 
 def censor_images(
@@ -16,7 +17,8 @@ def censor_images(
         override_cache: bool = False,
         skip_existing: bool = False,
         only_analyze: bool = False,
-        censor_config: Path | str = None) -> None:
+        censor_config: Path | str = None,
+        progress: Progress | None = None) -> None:
     """
     Censor all images
 
@@ -26,11 +28,15 @@ def censor_images(
     :param skip_existing: whether to skip already existing censored images (in the output directory).
     :param only_analyze: whether to only analyze the images for features and bodies.
     :param censor_config: the censoring configuration.
+    :param progress: reports each finished image (--progress json); when enabled, no tqdm bar is shown.
     """
     if len(image_paths) == 0:
         return
+    if progress is None:
+        progress = Progress()
 
     futures: list = []
+    future_paths: dict[int, Path] = {}  # id(future) -> the input image
     success_count = 0
     error_count = 0
     skipped_count = 0
@@ -51,7 +57,9 @@ def censor_images(
                 cache_base_dir=str(constants.image_cache_path),
                 config=censor_config,
             )
-            futures.append( pl.submit(job) )
+            future = pl.submit(job)
+            futures.append(future)
+            future_paths[id(future)] = image_or_path
             return True
 
         current_image: int = 0
@@ -65,13 +73,14 @@ def censor_images(
                     current_image += 1
                     skipped_count += 1
                     pbar.update(1)
+                    progress.file('image', image, 'skipped')
                     continue
                 success = add_image(image, path)
                 current_image += 1
                 if not success:
                     break
 
-        pbar = tqdm(total=len(image_paths))
+        pbar = tqdm(total=len(image_paths), disable=progress.enabled)
 
         # Create the initial jobs.
         create_jobs()
@@ -80,6 +89,7 @@ def censor_images(
             done = cc.wait_any(futures)
             completed = done.wait()
             futures.remove(done)
+            image_path = future_paths.pop(id(done), completed.job_id)
 
             # process result
             if completed.success:
@@ -92,6 +102,11 @@ def censor_images(
 
             if completed.skipped:
                 skipped_count += 1
+
+            if not completed.success:
+                progress.file('image', image_path, 'error', completed.error)
+            else:
+                progress.file('image', image_path, 'skipped' if completed.skipped else 'ok')
 
             pbar.update(1)
 
