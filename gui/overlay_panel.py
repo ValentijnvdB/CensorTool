@@ -208,14 +208,21 @@ class OverlayPanel(QWidget):
 
 
 class OpenWindowsDialog(QDialog):
-    """The open windows, with a checkbox each; censored ones are checked and cannot be unchecked here."""
+    """
+    The open windows, with a checkbox each; censored ones are checked and cannot be unchecked here. ok_word: the
+    OK button's text ('Censor' while overlay runs, 'Choose' before it starts); allow_none: OK works with nothing
+    checked (it clears a choice).
+    """
     refresh = Signal()
 
-    def __init__(self, parent: Optional[QWidget] = None):
+    def __init__(self, parent: Optional[QWidget] = None, ok_word: str = 'Censor', allow_none: bool = False):
         super().__init__(parent)
         self.setWindowTitle('Choose windows to censor')
         self.resize(560, 480)
+        self.ok_word = ok_word
+        self.allow_none = allow_none
         self.checks: dict[int, QCheckBox] = {}
+        self.windows: dict[int, dict[str, Any]] = {}
         self._censored: set[int] = set()
 
         layout = QVBoxLayout(self)
@@ -249,8 +256,10 @@ class OpenWindowsDialog(QDialog):
         layout.addWidget(self.buttons)
         self._update_ok()
 
-    def set_windows(self, windows: list[dict[str, Any]]) -> None:
-        chosen = set(self.chosen())
+    def set_windows(self, windows: list[dict[str, Any]], chosen: Optional[set[int]] = None) -> None:
+        """Show these windows; chosen: the ones to check (default: the ones checked now)."""
+        chosen = set(self.chosen()) if chosen is None else set(chosen)
+        self.windows = {w['id']: w for w in windows}
         while self.list_layout.count():
             item = self.list_layout.takeAt(0)
             if item.widget() is not None:
@@ -292,7 +301,10 @@ class OpenWindowsDialog(QDialog):
     def chosen(self) -> list[int]:
         return [wid for wid, check in self.checks.items() if check.isChecked() and wid not in self._censored]
 
+    def chosen_windows(self) -> list[dict[str, Any]]:
+        return [self.windows[wid] for wid in self.chosen()]
+
     def _update_ok(self) -> None:
         count = len(self.chosen())
-        self.ok_button.setText(f"Censor {count}" if count else 'Censor')
-        self.ok_button.setEnabled(bool(count))
+        self.ok_button.setText(f"{self.ok_word} {count}" if count else self.ok_word)
+        self.ok_button.setEnabled(bool(count) or self.allow_none)

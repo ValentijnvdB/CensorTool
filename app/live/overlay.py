@@ -178,8 +178,10 @@ def start_overlay_censor(window_ids: list[int] | None = None, censor_config: Pat
         raise
 
     # started with --window, --focused or a command: stop when those windows are closed. Picked or auto mode: keep
-    # running in the tray.
+    # running in the tray. Controlled (the GUI), it keeps running so windows can be added, unless it started a program.
     quit_when_empty = bool(command or window_ids or focused is not None) and auto is None
+    if control and not command:
+        quit_when_empty = False
     OverlayApp(targets, censor_config, curtain=curtain_widget, started=started,
                quit_when_empty=quit_when_empty, auto=auto, control=control).run()
 

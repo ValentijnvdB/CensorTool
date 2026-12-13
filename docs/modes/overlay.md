@@ -40,7 +40,8 @@ overlay mode with its own tray icon. `--focused` can be combined with `--auto`, 
 
 ## In the GUI
 
-Started from the [GUI](../gui.md), the Overlay page lists the censored windows while overlay mode runs, with buttons
+Started from the [GUI](../gui.md), you can choose windows to censor before the start (**Windows to censor**), and
+the Overlay page lists the censored windows while overlay mode runs, with buttons
 to add windows (by clicking one, or from a list of the open windows) and to stop censoring them, like the tray menu.
 
 ## Tray menu

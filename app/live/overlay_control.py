@@ -34,6 +34,37 @@ COMMANDS = WINDOW_COMMANDS + ('pick', 'auto', 'list')
 STATE_INTERVAL_MS = 400  # how often the state is checked for changes
 
 
+def describe_window(display, window: int) -> dict[str, Any]:
+    """A window's id, title and program, for the GUI ('' when it was closed meanwhile)."""
+    from .auto import program_name_of
+    try:
+        title = display.title(window)
+        program = program_name_of(display.window_info(window).app_ids) or ''
+    except Exception:
+        title, program = '', ''
+    return {'id': window, 'title': title, 'program': program}
+
+
+def app_windows(display, skip_windows: set[int] = frozenset(), skip_pids: set[int] = frozenset()
+                ) -> list[dict[str, Any]]:
+    """
+    The application windows a user can choose to censor (described as describe_window does): not dialogs or
+    panels, and not the given windows or the windows of the given processes (overlays, the GUI).
+    """
+    out = []
+    for window in display.window_list():
+        if window in skip_windows:
+            continue
+        try:
+            info = display.window_info(window)
+        except Exception:
+            continue
+        if not info.normal or info.panel or info.pid in skip_pids:
+            continue
+        out.append(describe_window(display, window))
+    return out
+
+
 def read_commands(lines, on_command: Callable[[dict], None]) -> None:
     """Pass every valid command in lines (e.g. sys.stdin) to on_command; invalid lines are logged."""
     for line in lines:
@@ -61,9 +92,7 @@ class OverlayControl:
     def __init__(self, app):
         from PySide6.QtCore import QTimer
 
-        from .auto import program_name_of
         self.app = app
-        self._program_name_of = program_name_of
         self.display = windowing.get().open_display()  # for the Qt thread only
         self._last_state: Any = None
         self._timer = QTimer()
@@ -110,18 +139,10 @@ class OverlayControl:
 
     # ------------------------------------------------------------ reports
 
-    def _describe(self, window: int) -> dict[str, Any]:
-        try:
-            title = self.display.title(window)
-            program = self._program_name_of(self.display.window_info(window).app_ids) or ''
-        except Exception:  # the window was closed meanwhile
-            title, program = '', ''
-        return {'id': window, 'title': title, 'program': program}
-
     def state(self) -> dict[str, Any]:
         from ..config import CONFIG
         app = self.app
-        windows = [{**self._describe(w), 'state': 'waiting' if w in app.hidden else 'censored'}
+        windows = [{**describe_window(self.display, w), 'state': 'waiting' if w in app.hidden else 'censored'}
                    for w in list(app.overlay.targets)]
         return {'event': 'overlay', 'windows': windows, 'auto': app.auto_enabled,
                 'limit': CONFIG.live.max_windows, 'picking': app._picking.locked()}
@@ -134,20 +155,8 @@ class OverlayControl:
 
     def open_windows(self) -> list[dict[str, Any]]:
         """The application windows a user can censor: not the overlays, panels or the program controlling us."""
-        own = set(self.app.overlay.overlay_window_ids())
-        skip_pids = {os.getpid(), os.getppid()}
-        out = []
-        for window in self.display.window_list():
-            if window in own:
-                continue
-            try:
-                info = self.display.window_info(window)
-            except Exception:
-                continue
-            if not info.normal or info.pid in skip_pids:
-                continue
-            out.append({**self._describe(window), 'censored': window in self.app.overlay.targets})
-        return out
+        windows = app_windows(self.display, set(self.app.overlay.overlay_window_ids()), {os.getpid(), os.getppid()})
+        return [{**w, 'censored': w['id'] in self.app.overlay.targets} for w in windows]
 
     def message(self, text: str, level: str = 'warning') -> None:
         """Something the user should see (e.g. why a window was not censored)."""

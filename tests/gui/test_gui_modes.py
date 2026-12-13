@@ -43,6 +43,16 @@ def test_overlay_command():
     assert check_values('overlay', {'command': '"unclosed'})
 
 
+def test_overlay_windows_chosen_before_the_start(tmp_path):
+    from gui.model.modes import build_command
+    command = build_command('overlay', 'p', tmp_path / 'c.yml', {'auto': True}, windows=[0x3a00007, 5])
+    assert command[command.index('--overlay-control'):] == \
+        ['--overlay-control', '--auto', '--window', str(0x3a00007), '--window', '5']
+    assert check_values('overlay', {}, windows=[5]) == []
+    assert check_values('overlay', {'command': 'mpv'}, windows=[5]) == \
+        ['Choose windows to censor or a program to start, not both.']
+
+
 def test_live_webcam_and_http_commands():
     assert cmd('live') == []
     assert cmd('webcam', {'device': 2, 'vcam': True}) == ['--device', '2', '--vcam', '--vcam-w', '1920', '--vcam-h',

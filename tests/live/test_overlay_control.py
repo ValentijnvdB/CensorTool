@@ -82,8 +82,6 @@ def control():
     app = FakeApp()
     ctl = OverlayControl.__new__(OverlayControl)  # without the Qt timer and the stdin thread
     ctl.app = app
-    from app.live.auto import program_name_of
-    ctl._program_name_of = program_name_of
     ctl.display = FakeDisplay({
         1: ('clip.mp4', ('celluloid', 'Celluloid'), True, 100),
         2: ('Inbox', ('Mail', 'org.gnome.Evolution'), True, 101),

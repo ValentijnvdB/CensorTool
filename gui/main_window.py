@@ -32,6 +32,17 @@ def _separator() -> QFrame:
     return line
 
 
+def closed_windows_message(closed: list[dict]) -> str:
+    """Why chosen windows are not censored at the start: they were closed before it ('' if none were)."""
+    from gui.overlay_panel import window_title
+    if not closed:
+        return ''
+    names = ', '.join(f"'{window_title(w)}'" for w in closed)
+    if len(closed) == 1:
+        return f"{names} was closed before the start, so it is not censored."
+    return f"{names} were closed before the start, so they are not censored."
+
+
 class MainWindow(QMainWindow):
     def __init__(self, profile: Optional[str] = None):
         super().__init__()
@@ -48,6 +59,9 @@ class MainWindow(QMainWindow):
         self._forms: dict[str, OptionForm] = {}
         self.censor_window = None
         self.overlay_panel = None  # the censored windows, while overlay mode runs (gui.overlay_panel)
+        # overlay mode's windows to censor from the start ({'id', 'title', 'program'}); not saved: the ids are only
+        # valid while the windows are open
+        self.overlay_windows: list[dict] = []
 
         self._save_state_timer = QTimer(self)
         self._save_state_timer.setSingleShot(True)
@@ -206,6 +220,8 @@ class MainWindow(QMainWindow):
         layout.setContentsMargins(0, 4, 12, 0)
         self._forms[name].setMaximumWidth(FORM_MAX_WIDTH)
         layout.addWidget(self._forms[name])
+        if name == 'overlay':
+            layout.addWidget(self._build_overlay_windows_row())
         layout.addStretch(1)
         old = self.form_area.takeWidget()
         if old is not None:
@@ -216,6 +232,53 @@ class MainWindow(QMainWindow):
         self.form_area.setWidget(holder)
         self.problems.hide()
         self._schedule_state_save()
+
+    def _build_overlay_windows_row(self) -> QWidget:
+        """Overlay's 'Windows to censor': windows chosen before the start (--window)."""
+        row_widget = QWidget()
+        row_widget.setMaximumWidth(FORM_MAX_WIDTH)
+        row = QHBoxLayout(row_widget)
+        row.setContentsMargins(0, 6, 0, 0)
+        row.setSpacing(10)
+        row.addWidget(QLabel('Windows to censor'))
+        self.overlay_windows_label = QLabel()
+        self.overlay_windows_label.setObjectName('muted')
+        self.overlay_windows_label.setWordWrap(True)
+        row.addWidget(self.overlay_windows_label, 1)
+        choose = QPushButton('Choose…')
+        choose.setToolTip('Choose open windows to censor as soon as overlay starts.')
+        choose.clicked.connect(self._choose_overlay_windows)
+        row.addWidget(choose)
+        self.overlay_windows_clear = QPushButton('Clear')
+        self.overlay_windows_clear.clicked.connect(lambda: self._set_overlay_windows([]))
+        row.addWidget(self.overlay_windows_clear)
+        self._set_overlay_windows(self.overlay_windows)
+        return row_widget
+
+    def _set_overlay_windows(self, windows: list[dict]) -> None:
+        from gui.overlay_panel import window_title
+        self.overlay_windows = list(windows)
+        if windows:
+            text = ', '.join(window_title(w) for w in windows)
+        else:
+            text = 'None: add windows once overlay runs.'
+        self.overlay_windows_label.setText(text)
+        self.overlay_windows_clear.setVisible(bool(windows))
+        self.problems.hide()
+
+    def _choose_overlay_windows(self) -> None:
+        from PySide6.QtWidgets import QDialog
+        from gui.model.windows import open_windows
+        from gui.overlay_panel import OpenWindowsDialog
+        windows, problem = open_windows()
+        if problem:
+            QMessageBox.warning(self, 'Choose windows', problem)
+            return
+        dialog = OpenWindowsDialog(self, ok_word='Choose', allow_none=True)
+        dialog.set_windows(windows, {w['id'] for w in self.overlay_windows})
+        dialog.refresh.connect(lambda: dialog.set_windows(open_windows()[0]))
+        if dialog.exec() == QDialog.Accepted:
+            self._set_overlay_windows(dialog.chosen_windows())
 
     def _form_changed(self, _key: str) -> None:
         self.problems.hide()
@@ -343,14 +406,23 @@ class MainWindow(QMainWindow):
         self._store_form_values()
         mode = self.state.mode
         values = self.state.values_for(mode)
-        problems = modes.check_values(mode, values)
+        windows, closed_message = [], ''
+        if mode == 'overlay' and self.overlay_windows:
+            from gui.model.windows import still_open
+            open_now, closed = still_open(self.overlay_windows)
+            windows = [w['id'] for w in open_now]
+            closed_message = closed_windows_message(closed)
+            if closed_message:
+                self.log_view.appendPlainText(closed_message)
+        problems = modes.check_values(mode, values, windows)
         if problems:
             self.problems.setText('\n'.join(problems))
             self.problems.show()
             return
         self.session.flush()
         self._save_state()
-        command = modes.build_command(mode, self.session.profile, self.session.censor_config_path, values)
+        command = modes.build_command(mode, self.session.profile, self.session.censor_config_path, values,
+                                      windows=windows)
         self.running_mode = mode
         self.log_view.appendPlainText(f"$ {' '.join(command)}")
         self.progress_bar.setVisible(MODES[mode].progress)
@@ -358,7 +430,10 @@ class MainWindow(QMainWindow):
         self.status.setText(f"{MODES[mode].title} is starting…")
         self.runner.start(command)
         if mode == 'overlay':
+            self.overlay_windows = []  # used: once overlay runs, its panel adds and removes windows
             self._show_overlay_panel()
+            if closed_message:
+                self.overlay_panel.show_message({'level': 'warning', 'text': closed_message})
         self._update_controls()
 
     def _show_overlay_panel(self) -> None:

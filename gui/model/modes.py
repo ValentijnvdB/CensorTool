@@ -11,7 +11,7 @@ import shlex
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 import constants
 
@@ -53,7 +53,7 @@ MODES: dict[str, ModeSpec] = {m.name: m for m in (
                    description="Only detect (fills the cache), don't censor."),
         OptionSpec('override_cache', 'bool', False, label='Ignore cache', description='Detect again.'),
     ), realtime=False, progress=True),
-    ModeSpec('overlay', 'Overlay', 'Censor windows in place. Add the windows to censor once it runs.', (
+    ModeSpec('overlay', 'Overlay', 'Censor windows in place. Choose the windows to censor below, or add them once it runs.', (
         OptionSpec('auto', 'bool', False, label='Auto mode',
                    description='Censor every window of the programs in overlay_auto_programs (config.yml) and '
                                'the programs below.'),
@@ -93,8 +93,11 @@ def complete_values(mode: str, values: dict[str, Any] | None) -> dict[str, Any]:
     return result
 
 
-def check_values(mode: str, values: dict[str, Any]) -> list[str]:
-    """Problems that keep the mode from starting, as messages for the user."""
+def check_values(mode: str, values: dict[str, Any], windows: Sequence[int] = ()) -> list[str]:
+    """
+    Problems that keep the mode from starting, as messages for the user. windows: overlay mode's windows to censor
+    from the start (chosen in the GUI, not saved: their ids are only valid while they are open).
+    """
     values = complete_values(mode, values)
     problems = []
     if mode == 'file':
@@ -111,6 +114,8 @@ def check_values(mode: str, values: dict[str, Any]) -> list[str]:
             problems.append(f"Start program: {e}.")
         if values['curtain'] and not values['command'].strip():
             problems.append('Curtain only works with Start program.')
+        if windows and values['command'].strip():
+            problems.append('Choose windows to censor or a program to start, not both.')
     elif mode == 'http' and values['ssl']:
         for key, what in (('ssl_cert', 'certificate'), ('ssl_key', 'key')):
             if not Path(values[key]).is_file():
@@ -119,8 +124,8 @@ def check_values(mode: str, values: dict[str, Any]) -> list[str]:
 
 
 def build_command(mode: str, profile: str, censor_config: Path, values: dict[str, Any] | None,
-                  main_py: Path | None = None) -> list[str]:
-    """The command line that runs a mode. Call check_values first."""
+                  main_py: Path | None = None, windows: Sequence[int] = ()) -> list[str]:
+    """The command line that runs a mode. Call check_values first. windows: see check_values."""
     if mode not in MODES:
         raise ValueError(f"unknown mode {mode!r}")
     v = complete_values(mode, values)
@@ -143,6 +148,8 @@ def build_command(mode: str, profile: str, censor_config: Path, values: dict[str
         programs = [str(p).strip() for p in v['auto_programs'] if str(p).strip()]
         if v['auto'] or programs:
             cmd += ['--auto', *programs]
+        for window in windows:
+            cmd += ['--window', str(int(window))]
         command = shlex.split(v['command'])
         if command:
             if v['curtain']:

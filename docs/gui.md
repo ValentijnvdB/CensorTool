@@ -20,6 +20,9 @@ or change the profile's `censor_config.yml`.
   - Files shows its progress and has a **Cancel** button; the other modes run until **Stop** is pressed.
   - **Output** (at the bottom) shows what the mode prints, including errors.
   - One mode runs at a time.
+  - **Overlay**'s **Windows to censor** chooses open windows to censor as soon as it starts (its `--window`). The
+    choice is not remembered. Windows closed before **Start** are left out, with a message saying so. It can't be combined with **Start
+    program**.
   - While **Overlay** runs, its page lists the censored windows instead of its settings (those are folded below the
     list and used at the next start). **Add window…** lets you click a window to censor, **Choose from list…** shows
     the open windows to pick from, **Stop** stops censoring a window, and the **⋯** menu has *Always censor

@@ -478,3 +478,52 @@ def test_overlay_panel_shows_why_a_window_was_not_added(app, profile):
     assert not panel.message.isHidden() and panel.message_text.text() == "Not censoring 'Notes': ..."
     window._mode_finished(0, True)
     window.close()
+
+
+def test_closed_windows_message():
+    from gui.main_window import closed_windows_message
+    assert closed_windows_message([]) == ''
+    assert closed_windows_message([{'id': 1, 'title': 'A'}, {'id': 2, 'title': 'B'}]) == \
+        "'A', 'B' were closed before the start, so they are not censored."
+
+
+def test_overlay_windows_chosen_before_the_start(app, profile, monkeypatch):
+    from PySide6.QtWidgets import QDialog
+    from gui import main_window as mw
+    from gui import overlay_panel
+    from gui.model import windows as gw
+    open_now = [{'id': 1, 'title': 'clip.mp4', 'program': 'celluloid'},
+                {'id': 2, 'title': 'Mail', 'program': 'evolution'}]
+    monkeypatch.setattr(gw, 'open_windows', lambda: (list(open_now), ''))
+
+    def choose_first(dialog):
+        assert dialog.ok_button.text() == 'Choose' and dialog.ok_button.isEnabled()  # none checked: clears
+        dialog.checks[1].setChecked(True)
+        return QDialog.Accepted
+    monkeypatch.setattr(overlay_panel.OpenWindowsDialog, 'exec', choose_first)
+
+    window = mw.MainWindow('test')
+    window._select_mode('overlay')
+    window._choose_overlay_windows()
+    assert [w['id'] for w in window.overlay_windows] == [1]
+    assert window.overlay_windows_label.text() == 'clip.mp4'
+
+    started = []
+    monkeypatch.setattr(window.runner, 'start', started.append)
+    open_now.pop(0)  # clip.mp4 was closed meanwhile: overlay starts anyway, and says so
+    window._start_or_stop()
+    assert '--window' not in started[0]
+    message = "'clip.mp4' was closed before the start, so it is not censored."
+    assert not window.overlay_panel.message.isHidden()
+    assert window.overlay_panel.message_text.text() == message
+    assert message in window.log_view.toPlainText()
+    assert window.overlay_windows == []
+    window._mode_finished(0, True)
+
+    window._set_overlay_windows([{'id': 1, 'title': 'clip.mp4', 'program': 'celluloid'}, open_now[0]])
+    window._start_or_stop()
+    assert started[1][-2:] == ['--window', '2']
+    assert window.overlay_panel.message_text.text() == message  # the same message with one of two closed
+    window._mode_finished(0, True)
+    window.running_mode = None
+    window.close()
