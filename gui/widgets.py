@@ -78,9 +78,13 @@ class ToggleSwitch(QAbstractButton):
 
 
 class Tile(QPushButton):
+    backgroundRequested = Signal(str)  # 'edit' (or choose a picture) or 'remove'
+
     """
     A large checkable button with a title and an optional description; used for modes, features and styles.
-    Extra widgets (e.g. a ToggleSwitch) can be added to its bottom row with add_corner_widget.
+    Extra widgets (e.g. a ToggleSwitch) can be added to its bottom row with add_corner_widget. It can show a
+    background picture (set_background; gui.tile_background), with a right-click menu for it
+    (enable_background_menu: backgroundRequested 'edit' or 'remove').
     """
 
     def __init__(self, title: str, description: str = '', parent: Optional[QWidget] = None,
@@ -110,6 +114,10 @@ class Tile(QPushButton):
         self.bottom = QHBoxLayout()
         self.bottom.addStretch(1)
         layout.addLayout(self.bottom)
+        self._background_image = None
+        self._background: Optional[dict] = None
+        self.background_saved = False  # it has a picture (shown or not, see the General settings)
+        self.frame_width = 1  # the border's width (a picture goes inside it)
 
     def set_title(self, title: str) -> None:
         self._full_title = title
@@ -142,6 +150,48 @@ class Tile(QPushButton):
 
     def add_corner_widget(self, widget: QWidget) -> None:
         self.bottom.addWidget(widget)
+
+    # ------------------------------------------------------------ background picture
+
+    def set_background(self, image, background: Optional[dict]) -> None:
+        """A picture behind the tile's text and switch (a QImage and its placement); None: none."""
+        self._background_image = image if background else None
+        self._background = background if image is not None else None
+        self.update()
+
+    def has_background(self) -> bool:
+        """Whether a picture is shown (background_saved: whether there is one)."""
+        return self._background is not None
+
+    def enable_background_menu(self) -> None:
+        """A right-click menu to upload, edit or remove the background picture."""
+        self.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.customContextMenuRequested.connect(self._background_menu)
+
+    def add_background_actions(self, menu: QMenu) -> None:
+        if self.background_saved:
+            menu.addAction('Edit background…', lambda: self.backgroundRequested.emit('edit'))
+            menu.addAction('Remove background', lambda: self.backgroundRequested.emit('remove'))
+        else:
+            menu.addAction('Upload background…', lambda: self.backgroundRequested.emit('edit'))
+
+    def _background_menu(self, pos) -> None:
+        menu = QMenu(self)
+        self.add_background_actions(menu)
+        menu.exec(self.mapToGlobal(pos))
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        super().paintEvent(event)  # the tile itself; its labels and switch are painted after this
+        if self._background is None:
+            return
+        from gui.tile_background import TILE_RADIUS, paint
+        # inside the border, so the selection (or the border tile's own color) stays visible
+        inset = max(self.frame_width, 2 if self.isChecked() else 1)
+        rect = QRectF(self.rect()).adjusted(inset, inset, -inset, -inset)
+        painter = QPainter(self)
+        paint(painter, rect, self._background_image, self._background,
+              dimmed=self.property('off') is True or not self.isEnabled(), radius=max(TILE_RADIUS - inset, 2))
+        painter.end()
 
     def set_off(self, off: bool) -> None:
         """Show the tile as switched off (grey), see the theme."""

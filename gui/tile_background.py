@@ -155,13 +155,15 @@ def _slider(low: int, high: int, value: int) -> QSlider:
 
 class BackgroundDialog(QDialog):
     """
-    Place an image on a feature's tile. make_tile(): a tile like the feature's (title, style, switch) for the
-    preview. image_file: the image; background: where it was (None: a new one).
+    Place an image on a tile. make_tile(): a tile like it (title, style, switch) for the preview. image_file: the
+    image; background: where it was (None: a new one). enabled: whether the tile is switched on (None: it has no
+    switch).
     """
     PREVIEW_SCALE = 1.5
 
     def __init__(self, make_tile: Callable[[], QWidget], tile_size: QSize, image_file: Path,
-                 background: Optional[dict[str, Any]], enabled: bool = True, parent: Optional[QWidget] = None):
+                 background: Optional[dict[str, Any]], enabled: Optional[bool] = True,
+                 parent: Optional[QWidget] = None):
         super().__init__(parent)
         self.setWindowTitle('Tile background')
         self.image_file = Path(image_file)
@@ -209,8 +211,9 @@ class BackgroundDialog(QDialog):
         layout.addLayout(grid)
 
         self.off_check = QCheckBox('Show as switched off')
-        self.off_check.setChecked(not enabled)
+        self.off_check.setChecked(enabled is False)
         self.off_check.toggled.connect(self._show_off)
+        self.off_check.setVisible(enabled is not None)
         layout.addWidget(self.off_check)
 
         buttons = QHBoxLayout()
@@ -234,7 +237,8 @@ class BackgroundDialog(QDialog):
         layout.addLayout(buttons)
 
         self.resize(max(640, size.width() * 2 + 40), 620)
-        self._show_off(not enabled)
+        if enabled is not None:
+            self._show_off(not enabled)
         self._update()
 
     # what the user changes

@@ -134,10 +134,11 @@ class GlobalSettingsDialog(QDialog):
         layout = QVBoxLayout(page)
         layout.setContentsMargins(6, 14, 6, 6)
         layout.setSpacing(12)
-        title = QLabel('Feature tiles')
+        title = QLabel('Tiles')
         title.setObjectName('h2')
         layout.addWidget(title)
-        hint = QLabel('What the feature tiles show. For every profile; hidden background pictures are kept.')
+        hint = QLabel('What the tiles show, for every profile. Hidden background pictures are kept. Style '
+                      'pictures: the style, Border, Overlay and Inverse tiles.')
         hint.setObjectName('muted')
         hint.setWordWrap(True)
         layout.addWidget(hint)
@@ -145,7 +146,8 @@ class GlobalSettingsDialog(QDialog):
         form.setHorizontalSpacing(14)
         form.setVerticalSpacing(9)
         self.display_switches: dict[str, ToggleSwitch] = {}
-        for key, text in (('show_backgrounds', 'Background pictures'),
+        for key, text in (('show_backgrounds', 'Feature background pictures'),
+                          ('show_style_backgrounds', 'Style background pictures'),
                           ('show_style_pictures', 'Censor style picture'),
                           ('show_style_names', 'Censor style name')):
             switch = ToggleSwitch(checked=getattr(state, key))

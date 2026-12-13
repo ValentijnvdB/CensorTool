@@ -118,3 +118,22 @@ def test_what_is_not_a_picture(home):
     assert "Can't read" in backgrounds.check_image(home / 'missing.png')
     with pytest.raises(ValueError):
         backgrounds.store('p', 'face', home / 'notes.txt')
+
+
+def test_the_other_tiles_pictures_are_saved_per_profile():
+    config = new_config(['face'])
+    assert 'style_backgrounds' not in config.to_dict() and 'extra_backgrounds' not in config.to_dict()
+    config.style_backgrounds['custom, glass'] = backgrounds.new('style-glass-1.png')
+    config.extra_backgrounds['border'] = backgrounds.new('border-1.png')
+    config.features['face'].background = backgrounds.new('face-1.png')
+    data = config.to_dict()
+    loaded = GuiCensorConfig.from_dict(data)
+    assert loaded.style_backgrounds == config.style_backgrounds
+    assert loaded.extra_backgrounds == config.extra_backgrounds
+    assert sorted(b['file'] for b in loaded.all_backgrounds()) == ['border-1.png', 'face-1.png', 'style-glass-1.png']
+    data['style_backgrounds']['not a style'] = backgrounds.new('x.png')
+    data['extra_backgrounds']['sidebar'] = backgrounds.new('x.png')
+    data['extra_backgrounds']['inverse'] = {'file': '../x.png'}
+    loaded = GuiCensorConfig.from_dict(data)
+    assert list(loaded.style_backgrounds) == ['custom, glass'] and list(loaded.extra_backgrounds) == ['border']
+    assert 'background' not in str(config.to_censor_config())  # GUI only

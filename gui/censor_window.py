@@ -74,7 +74,6 @@ class FeatureTile(SwitchTile):
     renameRequested = Signal()
     resetNameRequested = Signal()
     moveRequested = Signal(str)  # 'start' or 'end'
-    backgroundRequested = Signal(str)  # 'edit' (or choose one) or 'remove'
 
     def __init__(self, label: str):
         super().__init__(label, FEATURE_TILE)
@@ -89,34 +88,11 @@ class FeatureTile(SwitchTile):
         self.bottom.insertWidget(1, self.style_name)
         self.style_name.setContentsMargins(6, 0, 0, 0)  # the gap after the picture (none without it)
         self._press: Optional[QPoint] = None
-        self._background_image = None
-        self._background: Optional[dict] = None
-        self.background_saved = False  # the feature has a picture (shown or not, see the General settings)
 
     def set_background(self, image, background: Optional[dict]) -> None:
-        """A picture behind the tile's title, style and switch (gui.tile_background); None: none."""
-        self._background_image = image if background else None
-        self._background = background if image is not None else None
+        super().set_background(image, background)
         # the muted grey is hard to read on a picture
-        self.style_name.setStyleSheet('color: rgba(255, 255, 255, 0.85);' if self._background else '')
-        self.update()
-
-    def has_background(self) -> bool:
-        return self._background is not None
-
-    def paintEvent(self, event) -> None:  # noqa: N802
-        super().paintEvent(event)  # the tile itself; its labels and switch are painted after this
-        if self._background is None:
-            return
-        from PySide6.QtCore import QRectF
-        from PySide6.QtGui import QPainter
-        from gui.tile_background import TILE_RADIUS, paint
-        inset = 2 if self.isChecked() else 1  # inside the border, so the selection stays visible
-        rect = QRectF(self.rect()).adjusted(inset, inset, -inset, -inset)
-        painter = QPainter(self)
-        paint(painter, rect, self._background_image, self._background, dimmed=self.property('off') is True,
-              radius=TILE_RADIUS - inset)
-        painter.end()
+        self.style_name.setStyleSheet('color: rgba(255, 255, 255, 0.85);' if self.has_background() else '')
 
     def show_style(self, picture: bool, name: bool) -> None:
         """Whether the tile shows its censor style's picture and name (the General settings)."""
@@ -143,11 +119,7 @@ class FeatureTile(SwitchTile):
         if self.title() != self.label:
             menu.addAction('Show the label again', self.resetNameRequested.emit)
         menu.addSeparator()
-        if self.background_saved:
-            menu.addAction('Edit background…', lambda: self.backgroundRequested.emit('edit'))
-            menu.addAction('Remove background', lambda: self.backgroundRequested.emit('remove'))
-        else:
-            menu.addAction('Upload background…', lambda: self.backgroundRequested.emit('edit'))
+        self.add_background_actions(menu)
         menu.addSeparator()
         menu.addAction('Move to start', lambda: self.moveRequested.emit('start'))
         menu.addAction('Move to end', lambda: self.moveRequested.emit('end'))
@@ -402,6 +374,9 @@ class CensorConfigWindow(QWidget):
         self.inverse_tile.setToolTip('Keep this feature visible and censor everything else\n'
                                      '(with the inverse style from the global settings).')
         self.inverse_tile.switched.connect(lambda on: self._set_extra('inverse', on))
+        for key, tile in self._extra_tiles().items():
+            tile.enable_background_menu()
+            tile.backgroundRequested.connect(lambda what, key=key: self._edit_background('extra', key, what))
         self.inverse_tile.clicked.connect(lambda: self.inverse_tile.switch.toggle())
         for tile in (self.border_tile, self.overlay_tile, self.inverse_tile):
             extras.addWidget(tile)
@@ -598,7 +573,8 @@ class CensorConfigWindow(QWidget):
                 tile.renameRequested.connect(lambda label=label: self._rename(label))
                 tile.resetNameRequested.connect(lambda label=label: self._set_name(label, None))
                 tile.moveRequested.connect(lambda where, label=label: self._move_to(label, where))
-                tile.backgroundRequested.connect(lambda what, label=label: self._background(label, what))
+                tile.backgroundRequested.connect(
+                    lambda what, label=label: self._edit_background('feature', label, what))
                 self.feature_tiles[label] = tile
             self._refresh_tile(label)
             self.feature_flow.addWidget(tile)
@@ -621,50 +597,101 @@ class CensorConfigWindow(QWidget):
             icon = self.catalog.icon(feature.style) if self.catalog is not None else None
             tile.update_from(feature, self.config.display_name(label), icon)
             tile.show_style(self.state.show_style_pictures, self.state.show_style_names)
-            if self.state.show_backgrounds:
-                from gui.model import backgrounds
-                from gui.tile_background import load_image
-                image = load_image(backgrounds.image_path(self.session.profile, feature.background))
-                tile.set_background(image, feature.background)
-            else:
-                tile.set_background(None, None)
+            self._show_background(tile, feature.background, self.state.show_backgrounds)
 
-    def _background(self, label: str, what: str) -> None:
-        """Upload, edit or remove a feature tile's background picture."""
+    # ------------------------------------------------------------ background pictures
+
+    def _show_background(self, tile: Tile, background: Optional[dict], shown: bool) -> None:
+        """Show a tile's picture, if shown (the General settings: feature and style pictures apart)."""
+        tile.background_saved = background is not None
+        if background is not None and shown:
+            from gui.model import backgrounds
+            from gui.tile_background import load_image
+            image = load_image(backgrounds.image_path(self.session.profile, background))
+            tile.set_background(image, background)
+        else:
+            tile.set_background(None, None)
+
+    def _extra_tiles(self) -> dict[str, SwitchTile]:
+        return {'border': self.border_tile, 'overlay': self.overlay_tile, 'inverse': self.inverse_tile}
+
+    def _show_other_backgrounds(self) -> None:
+        """The pictures of the style tiles and the border, overlay and inverse tiles."""
+        for style, tile in self.style_tiles.items():
+            self._show_background(tile, self.config.style_backgrounds.get(style), self.state.show_style_backgrounds)
+        for key, tile in self._extra_tiles().items():
+            self._show_background(tile, self.config.extra_backgrounds.get(key), self.state.show_style_backgrounds)
+
+    def _saved_background(self, kind: str, key: str) -> Optional[dict]:
+        if kind == 'feature':
+            return self.config.features[key].background
+        return (self.config.style_backgrounds if kind == 'style' else self.config.extra_backgrounds).get(key)
+
+    def _set_saved_background(self, kind: str, key: str, background: Optional[dict]) -> None:
+        if kind == 'feature':
+            self.config.features[key].background = background
+            return
+        pictures = self.config.style_backgrounds if kind == 'style' else self.config.extra_backgrounds
+        if background is None:
+            pictures.pop(key, None)
+        else:
+            pictures[key] = background
+
+    def _preview_tile(self, kind: str, key: str) -> tuple[Tile, Optional[bool]]:
+        """A tile like this one for the background editor, and whether it is on (None: it has no switch)."""
+        if kind == 'feature':
+            feature = self.config.features[key]
+            tile = FeatureTile(key)
+            icon = self.catalog.icon(feature.style) if self.catalog is not None else None
+            tile.update_from(feature, self.config.display_name(key), icon)
+            tile.show_style(self.state.show_style_pictures, self.state.show_style_names)
+            return tile, feature.enabled
+        if kind == 'style':
+            tile = self._make_style_tile(key)
+            feature = self.config.features.get(self.selected) if self.selected else None
+            self._style_bar_tile(key, tile, feature)
+            return tile, None
+        shown = self._extra_tiles()[key]
+        tile = SwitchTile(shown.title(), EXTRA_TILE, checkable=False)
+        tile.set_on(shown.switch.isChecked())
+        tile.setStyleSheet(shown.styleSheet())  # the border tile's color
+        tile.frame_width = shown.frame_width
+        return tile, shown.switch.isChecked()
+
+    def _edit_background(self, kind: str, key: str, what: str) -> None:
+        """Upload, edit or remove a tile's background picture. kind: 'feature', 'style' or 'extra'."""
         from gui.model import backgrounds
+        from gui.model.censor import custom_style_name
         from gui.tile_background import BackgroundDialog, choose_image
-        feature = self.config.features[label]
         profile = self.session.profile
         if what == 'remove':
-            feature.background = None
+            self._set_saved_background(kind, key, None)
         else:
-            current = backgrounds.image_path(profile, feature.background)
+            saved = self._saved_background(kind, key)
+            current = backgrounds.image_path(profile, saved)
             image_file = current or choose_image(self)
             if image_file is None:
                 return
-
-            def make_tile() -> FeatureTile:
-                tile = FeatureTile(label)
-                icon = self.catalog.icon(feature.style) if self.catalog is not None else None
-                tile.update_from(feature, self.config.display_name(label), icon)
-                tile.show_style(self.state.show_style_pictures, self.state.show_style_names)
-                return tile
-            dialog = BackgroundDialog(make_tile, self.feature_tiles[label].size(), image_file,
-                                      feature.background if current else None, feature.enabled, self)
+            shown = {'feature': self.feature_tiles, 'style': self.style_tiles}.get(kind, self._extra_tiles())[key]
+            tile, on = self._preview_tile(kind, key)
+            dialog = BackgroundDialog(lambda: tile, shown.size(), image_file, saved if current else None, on, self)
             if dialog.exec() != QDialog.Accepted:
                 return
-            chosen = dialog.result_background()
+            name = key if kind != 'style' else f"style-{custom_style_name(key) or key}"
             try:
-                stored = backgrounds.store(profile, label, dialog.image_file) \
+                stored = backgrounds.store(profile, name, dialog.image_file) \
                     if dialog.image_file != current else current.name
             except (OSError, ValueError) as e:
                 QMessageBox.warning(self, 'Tile background', f"Could not keep the picture: {e}")
                 return
-            feature.background = {**chosen, 'file': stored}
+            self._set_saved_background(kind, key, {**dialog.result_background(), 'file': stored})
         self._changed()
-        self.session.save_now()  # before the pictures no feature uses are deleted
-        backgrounds.remove_unused(profile, (f.background for f in self.config.features.values()))
-        self._refresh_tile(label)
+        self.session.save_now()  # before the pictures no tile uses are deleted
+        backgrounds.remove_unused(profile, self.config.all_backgrounds())
+        if kind == 'feature':
+            self._refresh_tile(key)
+        else:
+            self._show_other_backgrounds()
 
     def _feature_switched(self, label: str, on: bool) -> None:
         self.config.features[label].enabled = on
@@ -709,23 +736,30 @@ class CensorConfigWindow(QWidget):
         if feature is not None and feature.style not in styles:
             styles.append(feature.style)  # e.g. a custom style that is no longer installed
         for style in styles:
-            tile = Tile(style_title(style), size=STYLE_TILE)
-            if not self.catalog.is_available(style):
-                tile.setToolTip(f"{style} is not installed (or not for this profile's backend).")
-                tile.description_label.setText('not installed')
-                tile.description_label.show()
-            if self.catalog.is_custom(style):  # its icon, or its first letter
-                picture = QLabel()
-                picture.setObjectName('styleIcon')
-                picture.setAttribute(Qt.WA_TransparentForMouseEvents)
-                picture.setPixmap(style_swatch(style, scale=tile.devicePixelRatioF() or 1.0,
-                                               icon=self.catalog.icon(style)))
-                tile.add_corner_widget(picture)
+            tile = self._make_style_tile(style)
             tile.clicked.connect(lambda _=False, style=style: self._style_clicked(style))
+            tile.enable_background_menu()
+            tile.backgroundRequested.connect(lambda what, style=style: self._edit_background('style', style, what))
             self.style_tiles[style] = tile
             self.style_flow.addWidget(tile)
             tile.show()
+        self._show_other_backgrounds()
         self._schedule_fit()
+
+    def _make_style_tile(self, style: str) -> Tile:
+        tile = Tile(style_title(style), size=STYLE_TILE)
+        if not self.catalog.is_available(style):
+            tile.setToolTip(f"{style} is not installed (or not for this profile's backend).")
+            tile.description_label.setText('not installed')
+            tile.description_label.show()
+        if self.catalog.is_custom(style):  # its icon, or its first letter
+            picture = QLabel()
+            picture.setObjectName('styleIcon')
+            picture.setAttribute(Qt.WA_TransparentForMouseEvents)
+            picture.setPixmap(style_swatch(style, scale=tile.devicePixelRatioF() or 1.0,
+                                           icon=self.catalog.icon(style)))
+            tile.add_corner_widget(picture)
+        return tile
 
     def _style_clicked(self, style: str) -> None:
         if self.selected is None:
@@ -786,8 +820,11 @@ class CensorConfigWindow(QWidget):
             width = max(2, min(int(feature.border.get('thickness', 2)), 6))
             self.border_tile.setStyleSheet(f"QPushButton#tile {{ border: {width}px solid "
                                            f"{_rgb(feature.border.get('color', [0, 0, 0]))}; }}")
+            self.border_tile.frame_width = width
         else:
             self.border_tile.setStyleSheet('')
+            self.border_tile.frame_width = 1
+        self.border_tile.update()
 
     # ------------------------------------------------------------ sidebar
 
@@ -1002,6 +1039,7 @@ class CensorConfigWindow(QWidget):
         self.save_state()
         for label in self.feature_tiles:
             self._refresh_tile(label)
+        self._show_other_backgrounds()
 
     def _global_changed(self) -> None:
         self._changed()

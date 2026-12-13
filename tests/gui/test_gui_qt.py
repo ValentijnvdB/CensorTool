@@ -696,3 +696,48 @@ def test_general_settings_are_read_from_the_state_file():
     state = GuiState.from_dict({'show_backgrounds': False, 'show_style_names': 'no'})
     assert state.show_backgrounds is False and state.show_style_names is True and state.show_style_pictures
     assert GuiState.from_dict(state.to_dict()) == state
+
+
+def test_style_and_extra_tiles_get_pictures(censor_window, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QDialog
+    from gui import tile_background
+    from gui.model import backgrounds, censor
+    w = censor_window
+    w._feature_clicked('face')
+    offered = []
+
+    def accept(dialog):
+        offered.append(dialog.off_check.isVisibleTo(dialog))
+        return QDialog.Accepted
+    monkeypatch.setattr(tile_background, 'choose_image', lambda parent, start=None: _picture(tmp_path / 'a.png'))
+    monkeypatch.setattr(tile_background.BackgroundDialog, 'exec', accept)
+    w.style_tiles['pixel'].backgroundRequested.emit('edit')
+    w.border_tile.backgroundRequested.emit('edit')
+    assert offered == [False, True]  # a style tile has no switch to preview switched off
+    assert w.style_tiles['pixel'].has_background() and w.border_tile.has_background()
+    assert not w.style_tiles['blur'].has_background()
+    saved = censor.load(w.session.profile)
+    assert saved.style_backgrounds['pixel']['file'].startswith('style-pixel-')
+    assert saved.extra_backgrounds['border']['file'].startswith('border-')
+
+    w._rebuild_style_tiles()  # e.g. another feature selected: the pictures stay
+    assert w.style_tiles['pixel'].has_background()
+
+    w.feature_tiles['face'].backgroundRequested.emit('edit')
+    w._open_global_settings()
+    switches = w._global_dialog.display_switches
+    switches['show_backgrounds'].toggle()  # the feature tiles' pictures only
+    assert not w.feature_tiles['face'].has_background()
+    assert w.style_tiles['pixel'].has_background() and w.border_tile.has_background()
+    switches['show_backgrounds'].toggle()
+    switches['show_style_backgrounds'].toggle()  # the style, border, overlay and inverse tiles' pictures
+    assert not w.style_tiles['pixel'].has_background() and not w.border_tile.has_background()
+    assert w.style_tiles['pixel'].background_saved and w.feature_tiles['face'].has_background()
+    assert not w.state.show_style_backgrounds and w.state.show_backgrounds
+    switches['show_style_backgrounds'].toggle()
+    w._global_dialog.close()
+
+    pixel_file = backgrounds.image_path(w.session.profile, w.config.style_backgrounds['pixel'])
+    w.style_tiles['pixel'].backgroundRequested.emit('remove')
+    assert 'pixel' not in w.config.style_backgrounds and not pixel_file.exists()
+    assert backgrounds.image_path(w.session.profile, w.config.extra_backgrounds['border']).is_file()  # still used

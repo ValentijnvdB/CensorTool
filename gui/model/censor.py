@@ -144,6 +144,17 @@ class GuiCensorConfig:
     globals: GlobalSettings = field(default_factory=GlobalSettings)
     # the order of the feature tiles (labels), as the user arranged them; empty: not arranged yet (sort_order)
     order: list[str] = field(default_factory=list)
+    # background pictures of the other tiles (gui.model.backgrounds), per profile: style key -> picture, and
+    # 'border' / 'overlay' / 'inverse' -> picture. GUI only.
+    style_backgrounds: dict[str, dict[str, Any]] = field(default_factory=dict)
+    extra_backgrounds: dict[str, dict[str, Any]] = field(default_factory=dict)
+
+    EXTRA_TILES = ('border', 'overlay', 'inverse')
+
+    def all_backgrounds(self) -> list[dict[str, Any]]:
+        """Every background picture of the profile's tiles (to know which image files are still used)."""
+        return ([f.background for f in self.features.values() if f.background]
+                + list(self.style_backgrounds.values()) + list(self.extra_backgrounds.values()))
 
     # -------------------------------------------------------- labels
 
@@ -307,6 +318,9 @@ class GuiCensorConfig:
                 'globals': copy.deepcopy(self.globals.__dict__)}
         if self.order:
             data['order'] = list(self.order)
+        for key in ('style_backgrounds', 'extra_backgrounds'):
+            if getattr(self, key):
+                data[key] = copy.deepcopy(getattr(self, key))
         return data
 
     @classmethod
@@ -329,6 +343,18 @@ class GuiCensorConfig:
             if label in config.features and label not in seen:  # unknown labels and repeats are dropped
                 config.order.append(label)
                 seen.add(label)
+        from . import backgrounds
+        for key, ok in (('style_backgrounds', is_known_style_key), ('extra_backgrounds', cls.EXTRA_TILES.__contains__)):
+            pictures = data.get(key) or {}
+            if not isinstance(pictures, dict):
+                logger.warning(f"gui_censor.yml: '{key}' is not a mapping, ignored.")
+                continue
+            for tile, picture in pictures.items():
+                cleaned = backgrounds.clean(picture) if ok(tile) else None
+                if cleaned is None:
+                    logger.warning(f"gui_censor.yml: {key}.{tile} is not valid, ignored.")
+                else:
+                    getattr(config, key)[str(tile)] = cleaned
         return config
 
 

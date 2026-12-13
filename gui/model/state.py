@@ -10,7 +10,7 @@ from .files import read_yaml_dict, write_yaml
 from .modes import MODES, complete_values
 
 
-DISPLAY_KEYS = ('show_backgrounds', 'show_style_pictures', 'show_style_names')
+DISPLAY_KEYS = ('show_backgrounds', 'show_style_backgrounds', 'show_style_pictures', 'show_style_names')
 
 
 @dataclass
@@ -22,7 +22,8 @@ class GuiState:
     hide_disabled: bool = False
     sidebar_collapsed: bool = False
     # what the feature tiles show (General settings, for every profile)
-    show_backgrounds: bool = True
+    show_backgrounds: bool = True        # on the feature tiles
+    show_style_backgrounds: bool = True  # on the style, border, overlay and inverse tiles
     show_style_pictures: bool = True
     show_style_names: bool = True
 

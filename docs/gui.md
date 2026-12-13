@@ -67,6 +67,9 @@ half a second, without a restart.
   ([details](censor_config.md#iconsvg-or-iconpng-optional-for-the-gui)).
 - **Border**, **Overlay** (a sticker or text) and **Inverse**: switches for the selected feature, with their settings
   in the sidebar when they are on.
+- The style tiles and the Border, Overlay and Inverse tiles can have a background picture too: right-click ›
+  **Upload background…**, with the same editor as the feature tiles. Like the feature tiles' pictures, they belong
+  to the profile.
 - **Sidebar**: the settings of the selected feature's style; under **Shape**, the shape of the censored area and
   **Clip to**; the border and overlay settings; and under **Advanced** the minimum probability and the safety
   margins. Clip to lists the labels of segmentation models (such as `BODY`); without a segmentation model in the
@@ -77,8 +80,10 @@ half a second, without a restart.
 - **⚙** (gear): settings, in two tabs.
   - **Censoring**: settings for all features of the profile: the inverse censor style, forced inverse censoring,
     merging overlapping areas and borders, the watermark, and the stickers and custom styles folders.
-  - **General**: what the feature tiles show, for every profile: **Background pictures**, **Censor style picture**
-    and **Censor style name**. Hidden background pictures are kept, and come back when switched on again.
+  - **General**: what the tiles show, for every profile: **Feature background pictures**, **Style background
+    pictures** (on the style, Border, Overlay and Inverse tiles), and on the feature tiles the **Censor style
+    picture** and **Censor style name**. Hidden background pictures are kept, and
+    come back when switched on again.
 
 The tiles grow with the window, as long as they all fit; a small window scrolls.
 
