@@ -1,0 +1,295 @@
+"""Reusable widgets: tiles, a toggle switch, color and path pickers, and a form built from OptionSpecs."""
+from __future__ import annotations
+
+import copy
+from typing import Any, Optional
+
+from PySide6.QtCore import QEasingCurve, QPropertyAnimation, QRectF, QSize, Qt, Signal, Property
+from PySide6.QtGui import QColor, QPainter
+from PySide6.QtWidgets import (QAbstractButton, QColorDialog, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout,
+                               QHBoxLayout, QLabel, QLineEdit, QPushButton, QSpinBox, QVBoxLayout, QWidget)
+
+from gui import theme
+from gui.model.options import OptionSpec
+
+INT_LIMIT = 2_147_483_647
+
+
+class ToggleSwitch(QAbstractButton):
+    """An on/off switch (a checkable button) with a sliding knob."""
+
+    def __init__(self, parent: Optional[QWidget] = None, checked: bool = False):
+        super().__init__(parent)
+        self.setCheckable(True)
+        self.setChecked(checked)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFocusPolicy(Qt.TabFocus)
+        self._pos = 1.0 if checked else 0.0
+        self._animation = QPropertyAnimation(self, b'knob', self)
+        self._animation.setDuration(120)
+        self._animation.setEasingCurve(QEasingCurve.OutCubic)
+        self.toggled.connect(self._animate)
+
+    def sizeHint(self) -> QSize:
+        return QSize(40, 22)
+
+    def _get_knob(self) -> float:
+        return self._pos
+
+    def _set_knob(self, value: float) -> None:
+        self._pos = value
+        self.update()
+
+    knob = Property(float, _get_knob, _set_knob)
+
+    def _animate(self, checked: bool) -> None:
+        self._animation.stop()
+        self._animation.setEndValue(1.0 if checked else 0.0)
+        self._animation.start()
+
+    def setChecked(self, checked: bool) -> None:  # noqa: N802 (Qt name)
+        super().setChecked(checked)
+        if not self.signalsBlocked():
+            return
+        self._pos = 1.0 if checked else 0.0  # no toggled signal, so no animation: jump
+        self.update()
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        w, h = 40, 22
+        x0, y0 = (self.width() - w) / 2, (self.height() - h) / 2
+        off, on = QColor(theme.TOGGLE_OFF), QColor(theme.SUCCESS)
+        t = self._pos
+        track = QColor(int(off.red() + (on.red() - off.red()) * t), int(off.green() + (on.green() - off.green()) * t),
+                       int(off.blue() + (on.blue() - off.blue()) * t))
+        if not self.isEnabled():
+            track.setAlpha(110)
+        p.setPen(Qt.NoPen)
+        p.setBrush(track)
+        p.drawRoundedRect(QRectF(x0, y0, w, h), h / 2, h / 2)
+        p.setBrush(QColor('white'))
+        d = h - 6
+        p.drawEllipse(QRectF(x0 + 3 + (w - d - 6) * t, y0 + 3, d, d))
+
+
+class Tile(QPushButton):
+    """
+    A large checkable button with a title and an optional description; used for modes, features and styles.
+    Extra widgets (e.g. a ToggleSwitch) can be added to its bottom row with add_corner_widget.
+    """
+
+    def __init__(self, title: str, description: str = '', parent: Optional[QWidget] = None,
+                 size: QSize = QSize(150, 84)):
+        super().__init__(parent)
+        self.setObjectName('tile')
+        self.setCheckable(True)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFixedSize(size)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(14, 10, 12, 10)
+        layout.setSpacing(2)
+        self.title_label = QLabel(title)
+        self.title_label.setObjectName('tileTitle')
+        self.title_label.setAttribute(Qt.WA_TransparentForMouseEvents)
+        layout.addWidget(self.title_label)
+        self.description_label = QLabel(description)
+        self.description_label.setObjectName('tileDescription')
+        self.description_label.setWordWrap(True)
+        self.description_label.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.description_label.setVisible(bool(description))
+        layout.addWidget(self.description_label)
+        layout.addStretch(1)
+        self.bottom = QHBoxLayout()
+        self.bottom.addStretch(1)
+        layout.addLayout(self.bottom)
+
+    def set_title(self, title: str) -> None:
+        self.title_label.setText(title)
+
+    def add_corner_widget(self, widget: QWidget) -> None:
+        self.bottom.addWidget(widget)
+
+
+class ColorButton(QPushButton):
+    """Shows an RGB color ([R, G, B]) and picks a new one."""
+    colorChanged = Signal(list)
+
+    def __init__(self, color: list[int], parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        self.setFixedSize(54, 28)
+        self.setCursor(Qt.PointingHandCursor)
+        self._color = list(color)
+        self._update_style()
+        self.clicked.connect(self._pick)
+
+    def color(self) -> list[int]:
+        return list(self._color)
+
+    def set_color(self, color: list[int]) -> None:
+        self._color = list(color)
+        self._update_style()
+
+    def _update_style(self) -> None:
+        r, g, b = self._color
+        self.setStyleSheet(f"QPushButton {{ background: rgb({r},{g},{b}); border: 1px solid {theme.BORDER_HOVER};"
+                           f" border-radius: 7px; }}")
+        self.setToolTip(f"RGB {r}, {g}, {b}")
+
+    def _pick(self) -> None:
+        color = QColorDialog.getColor(QColor(*self._color), self.window(), 'Pick a color')
+        if color.isValid():
+            self.set_color([color.red(), color.green(), color.blue()])
+            self.colorChanged.emit(self.color())
+
+
+class PathEdit(QWidget):
+    """A line edit with a browse button, for a file or folder (kind 'path') or a folder ('dir')."""
+    textChanged = Signal(str)
+
+    def __init__(self, kind: str, text: str = '', parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        self.kind = kind
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(6)
+        self.edit = QLineEdit(text)
+        self.edit.textChanged.connect(self.textChanged)
+        layout.addWidget(self.edit, 1)
+        browse = QPushButton('Folder…' if kind == 'dir' else 'File…')
+        browse.clicked.connect(lambda: self._browse(folder=kind == 'dir'))
+        layout.addWidget(browse)
+        if kind == 'path':
+            folder = QPushButton('Folder…')
+            folder.clicked.connect(lambda: self._browse(folder=True))
+            layout.addWidget(folder)
+
+    def text(self) -> str:
+        return self.edit.text()
+
+    def set_text(self, text: str) -> None:
+        self.edit.setText(text)
+
+    def _browse(self, folder: bool) -> None:
+        if folder:
+            path = QFileDialog.getExistingDirectory(self.window(), 'Choose a folder', self.edit.text())
+        else:
+            path, _ = QFileDialog.getOpenFileName(self.window(), 'Choose a file', self.edit.text())
+        if path:
+            self.edit.setText(path)
+
+
+class OptionForm(QWidget):
+    """
+    A form for a list of OptionSpecs. values() gives the current values; valuesChanged is emitted on every edit
+    (with the key that changed).
+    """
+    valuesChanged = Signal(str)
+
+    def __init__(self, specs: list[OptionSpec], values: Optional[dict[str, Any]] = None,
+                 parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        self.specs = list(specs)
+        self._getters: dict[str, Any] = {}
+        self._setters: dict[str, Any] = {}
+        self.widgets: dict[str, QWidget] = {}
+        layout = QFormLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setHorizontalSpacing(14)
+        layout.setVerticalSpacing(9)
+        layout.setLabelAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        layout.setFieldGrowthPolicy(QFormLayout.ExpandingFieldsGrow)
+        for spec in self.specs:
+            widget = self._make(spec)
+            widget.setToolTip(spec.description)
+            label = QLabel(spec.label)
+            label.setToolTip(spec.description)
+            layout.addRow(label, widget)
+            self.widgets[spec.key] = widget
+        self.set_values(values or {})
+
+    def _changed(self, key: str):
+        return lambda *_: self.valuesChanged.emit(key)
+
+    def _make(self, spec: OptionSpec) -> QWidget:
+        key, kind = spec.key, spec.kind
+        if kind == 'bool':
+            w = ToggleSwitch()
+            w.toggled.connect(self._changed(key))
+            self._getters[key], self._setters[key] = w.isChecked, lambda v, w=w: w.setChecked(bool(v))
+            holder = QWidget()
+            row = QHBoxLayout(holder)
+            row.setContentsMargins(0, 0, 0, 0)
+            row.addWidget(w)
+            row.addStretch(1)
+            return holder
+        if kind == 'int':
+            w = QSpinBox()
+            w.setRange(int(spec.minimum) if spec.minimum is not None else -INT_LIMIT,
+                       int(spec.maximum) if spec.maximum is not None else INT_LIMIT)
+            w.valueChanged.connect(self._changed(key))
+            self._getters[key], self._setters[key] = w.value, lambda v, w=w: w.setValue(int(v))
+            return w
+        if kind == 'float':
+            w = QDoubleSpinBox()
+            w.setDecimals(3)
+            w.setSingleStep(0.05)
+            w.setRange(float(spec.minimum) if spec.minimum is not None else -1e9,
+                       float(spec.maximum) if spec.maximum is not None else 1e9)
+            w.valueChanged.connect(self._changed(key))
+            self._getters[key], self._setters[key] = w.value, lambda v, w=w: w.setValue(float(v))
+            return w
+        if kind == 'choice':
+            w = QComboBox()
+            w.addItems([str(c) for c in spec.choices])
+            w.currentIndexChanged.connect(self._changed(key))
+            self._getters[key] = lambda w=w, spec=spec: spec.choices[w.currentIndex()]
+            self._setters[key] = lambda v, w=w, spec=spec: w.setCurrentIndex(
+                spec.choices.index(v) if v in spec.choices else 0)
+            return w
+        if kind == 'color':
+            w = ColorButton(spec.default)
+            w.colorChanged.connect(self._changed(key))
+            self._getters[key], self._setters[key] = w.color, w.set_color
+            holder = QWidget()
+            row = QHBoxLayout(holder)
+            row.setContentsMargins(0, 0, 0, 0)
+            row.addWidget(w)
+            row.addStretch(1)
+            return holder
+        if kind == 'list':
+            w = QLineEdit()
+            w.setPlaceholderText('comma separated')
+            w.textChanged.connect(self._changed(key))
+            self._getters[key] = lambda w=w: [p.strip() for p in w.text().split(',') if p.strip()]
+            self._setters[key] = lambda v, w=w: w.setText(', '.join(str(x) for x in (v or [])))
+            return w
+        if kind in ('path', 'dir'):
+            w = PathEdit(kind)
+            w.textChanged.connect(self._changed(key))
+            self._getters[key], self._setters[key] = w.text, lambda v, w=w: w.set_text(str(v))
+            return w
+        w = QLineEdit()  # str
+        w.textChanged.connect(self._changed(key))
+        self._getters[key], self._setters[key] = w.text, lambda v, w=w: w.setText(str(v))
+        return w
+
+    def values(self) -> dict[str, Any]:
+        return {key: getter() for key, getter in self._getters.items()}
+
+    def set_values(self, values: dict[str, Any]) -> None:
+        """Set the shown values (missing keys get their default) without emitting valuesChanged."""
+        self.blockSignals(True)
+        try:
+            for spec in self.specs:
+                value = values.get(spec.key, copy.deepcopy(spec.default))
+                widget = self.widgets[spec.key]
+                for child in [widget, *widget.findChildren(QWidget)]:
+                    child.blockSignals(True)
+                try:
+                    self._setters[spec.key](value)
+                finally:
+                    for child in [widget, *widget.findChildren(QWidget)]:
+                        child.blockSignals(False)
+        finally:
+            self.blockSignals(False)

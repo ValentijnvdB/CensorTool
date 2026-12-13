@@ -1,0 +1,4 @@
+# Optional: needed for the GUI (python main.py ui). Same Qt as overlay mode.
+-r requirements-overlay.txt
+# Profile settings: edits config.yml and pipeline.yml without losing their comments
+ruamel.yaml

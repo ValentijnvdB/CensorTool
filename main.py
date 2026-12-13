@@ -291,6 +291,7 @@ def get_mode_overview():
         "'webcam': real time webcam censoring. "
         "'overlay': censor windows in place (Linux/X11; Windows untested). "
         "'http': start the http server. "
+        "'ui' (or 'gui'): open the GUI (needs requirements-ui.txt). "
         "'init': create the data folders. "
         "'validate': check which modes work on this machine. "
         "'get': print something and exit: 'get labels' (the labels of the profile's models, usable in the censor "
@@ -415,6 +416,11 @@ def main():
     if args.mode == 'get' and args.target == 'profiles':
         print_profiles()
         return
+
+    if args.mode in ('ui', 'gui'):
+        # the GUI runs every mode in its own process; it does not load a profile itself
+        from gui.app import run
+        sys.exit(run(args.profile))
 
     # Initialize the censor app
     profile = args.profile if args.profile is not None else select_profile()

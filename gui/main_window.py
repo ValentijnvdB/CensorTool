@@ -1,0 +1,363 @@
+"""The main window: pick a mode and a profile, set the mode's settings, start and stop it."""
+from __future__ import annotations
+
+from typing import Optional
+
+from PySide6.QtCore import QSize, Qt, QTimer
+from PySide6.QtGui import QCloseEvent, QKeySequence, QShortcut
+from PySide6.QtWidgets import (QButtonGroup, QComboBox, QFrame, QHBoxLayout, QLabel, QMainWindow, QMessageBox,
+                               QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout,
+                               QWidget)
+
+from app.config import list_profiles
+from gui.model import modes, state as gui_state
+from gui.model.modes import MODES
+from gui.runner import CommandRunner
+from gui.session import ProfileSession, open_session
+from gui.widgets import OptionForm, Tile
+
+LOG_LINES = 3000
+
+
+def _separator() -> QFrame:
+    line = QFrame()
+    line.setObjectName('separator')
+    line.setFrameShape(QFrame.NoFrame)
+    line.setFixedHeight(1)
+    return line
+
+
+class MainWindow(QMainWindow):
+    def __init__(self, profile: Optional[str] = None):
+        super().__init__()
+        self.setWindowTitle('CensorTool')
+        self.resize(900, 720)
+        self.state = gui_state.load()
+        self.session: Optional[ProfileSession] = None
+        self.runner = CommandRunner(self)
+        self.runner.output.connect(self._log)
+        self.runner.progress.connect(self._progress_event)
+        self.runner.finished.connect(self._mode_finished)
+        self.running_mode: Optional[str] = None
+        self._close_after_stop = False
+        self._forms: dict[str, OptionForm] = {}
+
+        self._save_state_timer = QTimer(self)
+        self._save_state_timer.setSingleShot(True)
+        self._save_state_timer.timeout.connect(self._save_state)
+
+        page = QWidget()
+        page.setObjectName('page')
+        self.setCentralWidget(page)
+        root = QVBoxLayout(page)
+        root.setContentsMargins(28, 22, 28, 18)
+        root.setSpacing(14)
+
+        root.addWidget(self._label('Modes', 'h1'))
+        root.addLayout(self._build_mode_tiles())
+        root.addLayout(self._build_profile_row())
+        self.profile_error = self._label('', 'error')
+        self.profile_error.setWordWrap(True)
+        self.profile_error.hide()
+        root.addWidget(self.profile_error)
+        root.addWidget(_separator())
+
+        self.mode_title = self._label('', 'h2')
+        root.addWidget(self.mode_title)
+        self.mode_description = self._label('', 'muted')
+        root.addWidget(self.mode_description)
+        self.form_area = QScrollArea()
+        self.form_area.setWidgetResizable(True)
+        self.form_area.setFrameShape(QFrame.NoFrame)
+        self.form_area.setMinimumHeight(170)
+        root.addWidget(self.form_area, 1)
+        self.problems = self._label('', 'error')
+        self.problems.setWordWrap(True)
+        self.problems.hide()
+        root.addWidget(self.problems)
+
+        root.addLayout(self._build_run_row())
+        root.addWidget(self._build_log())
+
+        self._select_mode(self.state.mode)
+        self._fill_profiles(profile or self.state.profile)
+        QShortcut(QKeySequence('Ctrl+Q'), self, activated=self.close)
+
+    @staticmethod
+    def _label(text: str, name: str) -> QLabel:
+        label = QLabel(text)
+        label.setObjectName(name)
+        return label
+
+    # ------------------------------------------------------------ building
+
+    def _build_mode_tiles(self) -> QHBoxLayout:
+        row = QHBoxLayout()
+        row.setSpacing(12)
+        self.mode_group = QButtonGroup(self)
+        self.mode_group.setExclusive(True)
+        self.mode_tiles: dict[str, Tile] = {}
+        for name, spec in MODES.items():
+            tile = Tile(spec.title, size=QSize(150, 64))
+            tile.setToolTip(spec.description)
+            tile.clicked.connect(lambda _=False, name=name: self._select_mode(name))
+            self.mode_group.addButton(tile)
+            self.mode_tiles[name] = tile
+            row.addWidget(tile)
+        row.addStretch(1)
+        return row
+
+    def _build_profile_row(self) -> QHBoxLayout:
+        row = QHBoxLayout()
+        row.setSpacing(10)
+        row.addWidget(QLabel('Profile'))
+        self.profile_combo = QComboBox()
+        self.profile_combo.setMinimumWidth(200)
+        self.profile_combo.currentTextChanged.connect(self._open_profile)
+        row.addWidget(self.profile_combo)
+        self.profile_settings_button = QPushButton('Profile settings')
+        self.profile_settings_button.setEnabled(False)
+        self.profile_settings_button.setToolTip('Not available yet.')
+        row.addWidget(self.profile_settings_button)
+        row.addStretch(1)
+        self.censor_config_button = QPushButton('Censor config')
+        self.censor_config_button.setEnabled(False)
+        self.censor_config_button.setToolTip('Not available yet.')
+        row.addWidget(self.censor_config_button)
+        return row
+
+    def _build_run_row(self) -> QHBoxLayout:
+        row = QHBoxLayout()
+        row.setSpacing(12)
+        self.status = self._label('', 'muted')
+        row.addWidget(self.status)
+        self.progress_bar = QProgressBar()
+        self.progress_bar.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.progress_bar.hide()
+        row.addWidget(self.progress_bar, 1)
+        row.addStretch(0)
+        self.start_button = QPushButton('Start')
+        self.start_button.setObjectName('primary')
+        self.start_button.setCursor(Qt.PointingHandCursor)
+        self.start_button.clicked.connect(self._start_or_stop)
+        row.addWidget(self.start_button)
+        return row
+
+    def _build_log(self) -> QWidget:
+        box = QWidget()
+        layout = QVBoxLayout(box)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(4)
+        self.log_toggle = QPushButton('▸ Output')
+        self.log_toggle.setObjectName('flat')
+        self.log_toggle.setCursor(Qt.PointingHandCursor)
+        self.log_toggle.clicked.connect(self._toggle_log)
+        header = QHBoxLayout()
+        header.addWidget(self.log_toggle)
+        header.addStretch(1)
+        layout.addLayout(header)
+        self.log_view = QPlainTextEdit()
+        self.log_view.setObjectName('log')
+        self.log_view.setReadOnly(True)
+        self.log_view.setMaximumBlockCount(LOG_LINES)
+        self.log_view.setMinimumHeight(160)
+        self.log_view.hide()
+        layout.addWidget(self.log_view)
+        return box
+
+    def _toggle_log(self) -> None:
+        visible = not self.log_view.isVisible()
+        self.log_view.setVisible(visible)
+        self.log_toggle.setText(('▾' if visible else '▸') + ' Output')
+
+    # ------------------------------------------------------------ mode
+
+    def _select_mode(self, name: str) -> None:
+        if name not in MODES:
+            name = 'file'
+        self._store_form_values()
+        self.state.mode = name
+        self.mode_tiles[name].setChecked(True)
+        spec = MODES[name]
+        self.mode_title.setText(f"{spec.title} settings")
+        self.mode_description.setText(spec.description)
+        if name not in self._forms:
+            form = OptionForm(list(spec.options), self.state.values_for(name))
+            form.valuesChanged.connect(self._form_changed)
+            self._forms[name] = form
+        holder = QWidget()
+        layout = QVBoxLayout(holder)
+        layout.setContentsMargins(0, 4, 12, 0)
+        layout.addWidget(self._forms[name])
+        layout.addStretch(1)
+        old = self.form_area.takeWidget()
+        if old is not None:
+            for form in self._forms.values():  # keep the forms: they are reused
+                if form.parent() is old:
+                    form.setParent(None)
+            old.deleteLater()
+        self.form_area.setWidget(holder)
+        self.problems.hide()
+        self._schedule_state_save()
+
+    def _form_changed(self, _key: str) -> None:
+        self.problems.hide()
+        self._store_form_values()
+        self._schedule_state_save()
+
+    def _store_form_values(self) -> None:
+        mode = self.state.mode
+        if mode in self._forms:
+            self.state.mode_values[mode] = self._forms[mode].values()
+
+    # ------------------------------------------------------------ profile
+
+    def _fill_profiles(self, preferred: Optional[str]) -> None:
+        profiles = list_profiles()
+        self.profile_combo.blockSignals(True)
+        self.profile_combo.clear()
+        self.profile_combo.addItems(profiles)
+        self.profile_combo.blockSignals(False)
+        if not profiles:
+            self._show_profile_error("No profiles found in configs/. Create one first (see docs/profiles.md).")
+            self._update_controls()
+            return
+        index = profiles.index(preferred) if preferred in profiles else 0
+        self.profile_combo.setCurrentIndex(index)
+        self._open_profile(profiles[index])
+
+    def _open_profile(self, profile: str) -> None:
+        if not profile or (self.session is not None and self.session.profile == profile):
+            return
+        if self.session is not None:
+            self.session.stop()
+            self.session.deleteLater()
+        self.session, error = open_session(profile, self)
+        if self.session is None:
+            self._show_profile_error(error)
+        else:
+            self.profile_error.hide()
+            self.state.profile = profile
+            self._schedule_state_save()
+        self._update_controls()
+
+    def _show_profile_error(self, message: str) -> None:
+        self.profile_error.setText(message)
+        self.profile_error.show()
+
+    # ------------------------------------------------------------ running
+
+    def _start_or_stop(self) -> None:
+        if self.runner.is_running():
+            self.runner.stop()
+            self.status.setText('Stopping…')
+            self.start_button.setEnabled(False)
+            return
+        if self.session is None:
+            return
+        self._store_form_values()
+        mode = self.state.mode
+        values = self.state.values_for(mode)
+        problems = modes.check_values(mode, values)
+        if problems:
+            self.problems.setText('\n'.join(problems))
+            self.problems.show()
+            return
+        self.session.flush()
+        self._save_state()
+        command = modes.build_command(mode, self.session.profile, self.session.censor_config_path, values)
+        self.running_mode = mode
+        self.log_view.appendPlainText(f"$ {' '.join(command)}")
+        self.progress_bar.setVisible(MODES[mode].progress)
+        self.progress_bar.setRange(0, 0)  # busy until the first event
+        self.status.setText(f"{MODES[mode].title} is starting…")
+        self.runner.start(command)
+        self._update_controls()
+
+    def _progress_event(self, event: dict) -> None:
+        kind = event.get('event')
+        if kind == 'start':
+            total = int(event.get('images', 0)) + int(event.get('videos', 0))
+            self.progress_bar.setRange(0, max(total, 1))
+            self.progress_bar.setValue(0)
+            self.progress_bar.setFormat(f"%v / {total}")
+            self.status.setText('Censoring…' if total else 'No images or videos found.')
+        elif kind == 'file':
+            self.progress_bar.setValue(self.progress_bar.value() + 1)
+            if event.get('status') == 'error':
+                self._log(f"Failed: {event.get('path')}: {event.get('error')}")
+        elif kind == 'done':
+            self._file_summary = (f"{event.get('ok', 0)} censored, {event.get('errors', 0)} failed, "
+                                  f"{event.get('skipped', 0)} skipped.")
+
+    def _mode_finished(self, code: int, stopped: bool) -> None:
+        title = MODES[self.running_mode].title if self.running_mode else 'The mode'
+        summary = getattr(self, '_file_summary', '')
+        self._file_summary = ''
+        if stopped:
+            self.status.setText(f"{title} stopped.")
+        elif code == 0:
+            self.status.setText(summary or f"{title} finished.")
+        else:
+            self.status.setText(f"{title} stopped with an error (exit code {code}). See the output.")
+            if not self.log_view.isVisible():
+                self._toggle_log()
+        self.progress_bar.hide()
+        self.running_mode = None
+        self._update_controls()
+        if self._close_after_stop:
+            self.close()
+
+    def _update_controls(self) -> None:
+        running = self.runner.is_running()
+        for tile in self.mode_tiles.values():
+            tile.setEnabled(not running)
+        self.profile_combo.setEnabled(not running)
+        lock_tip = 'Stop the mode to change this.' if running else ''
+        self.profile_combo.setToolTip(lock_tip)
+        for form in self._forms.values():
+            form.setEnabled(not running)
+        self.start_button.setEnabled(running or self.session is not None)
+        if running:
+            stop_text = 'Cancel' if MODES[self.running_mode].progress else 'Stop'
+            self.start_button.setText(stop_text)
+            self.start_button.setObjectName('danger')
+            self.status.setText(self.status.text() if self.status.text() else 'Running…')
+        else:
+            self.start_button.setText('Start')
+            self.start_button.setObjectName('primary')
+        self.start_button.style().unpolish(self.start_button)
+        self.start_button.style().polish(self.start_button)
+
+    def _log(self, line: str) -> None:
+        self.log_view.appendPlainText(line)
+        if self.running_mode and self.status.text().endswith('is starting…'):
+            self.status.setText(f"{MODES[self.running_mode].title} is running.")
+
+    # ------------------------------------------------------------ state
+
+    def _schedule_state_save(self) -> None:
+        self._save_state_timer.start(500)
+
+    def _save_state(self) -> None:
+        self._save_state_timer.stop()
+        self._store_form_values()
+        gui_state.save(self.state)
+
+    def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
+        if self.runner.is_running():
+            if not self._close_after_stop:
+                answer = QMessageBox.question(self, 'Quit CensorTool',
+                                              f"{MODES[self.running_mode].title} is still running. Stop it and quit?")
+                if answer != QMessageBox.Yes:
+                    event.ignore()
+                    return
+                self._close_after_stop = True
+                self.runner.stop()
+                self.status.setText('Stopping…')
+            event.ignore()  # closes when the mode has stopped
+            return
+        if self.session is not None:
+            self.session.stop()
+        self._save_state()
+        event.accept()
