@@ -1,0 +1,108 @@
+# The GUI (`ui`)
+
+```
+pip install -r requirements-ui.txt   # once: PySide6 and ruamel.yaml
+python main.py ui                    # or: python main.py gui
+python main.py ui --profile privacy  # start with this profile selected
+```
+
+The GUI is an optional window on top of the command line: pick a mode and a profile, change the settings and start
+and stop the mode. Every mode runs as a separate `main.py` process, exactly as from the command line, so everything
+in the other docs applies.
+
+The GUI keeps its own censor config per profile (see [What the GUI changes](#what-the-gui-changes)); it does not use
+or change the profile's `censor_config.yml`.
+
+## The main window
+
+- **Modes**: click a tile (Files, Overlay, HTTP, Live, Webcam) to show its settings, then press **Start**. The settings
+  are the mode's [command line arguments](../README.md#usage) and are remembered.
+  - Files shows its progress and has a **Cancel** button; the other modes run until **Stop** is pressed.
+  - **Output** (at the bottom) shows what the mode prints, including errors.
+  - One mode runs at a time.
+- **Profile**: the profile the modes use.
+  - **Profile settings** edits the profile's models and settings, see [below](#profile-settings).
+  - **Duplicate** copies the profile, with the GUI's censor config for it, under a new name. Use it to try other
+    models or settings without changing the original.
+  - When the instance has no profiles yet, **Copy the included profiles** copies `nudity` and `privacy` into its
+    `configs/` folder (see [Instances](profiles.md#instances)).
+  - The profile and its settings cannot be changed while a mode runs.
+- **Censor config** opens the censor config window.
+
+## The censor config window
+
+What is censored and how. Changes are saved right away; a running live, webcam, overlay or HTTP mode uses them within
+half a second, without a restart.
+
+- **Features**: a tile for every label the profile's models produce. The switch turns censoring of that label on or
+  off; switched-off tiles are grey.
+  - Click a tile to select it: its censor style is shown below, its settings in the sidebar.
+  - Right-click a tile to give it another name (only shown in the GUI) or show the label again.
+  - **Refresh** sorts the tiles (switched on first, then by name); **Hide disabled** hides the switched-off ones.
+  - The labels are read from the models the first time a profile is opened, which takes a moment. They are read
+    again when the profile's `pipeline.yml` changes.
+- **Censor style**: click a style to use it for the selected feature. Each style remembers its own settings, so
+  switching back restores them. Custom styles ([custom censor styles](censor_config.md#custom-censor-styles)) are
+  listed too; an `options.yml` next to the style describes its settings, without one the sidebar shows a simple
+  key/value editor.
+- **Border**, **Overlay** (a sticker or text) and **Inverse**: switches for the selected feature, with their settings
+  in the sidebar when they are on.
+- **Sidebar**: the settings of the selected feature's style, border and overlay, and under **Advanced** the minimum
+  probability, safety margins, shape and **Clip to**. Clip to lists the labels of segmentation models (such as
+  `BODY`); without a segmentation model in the profile it is not available. The sidebar can be collapsed.
+- **Copy**: copies settings from the selected feature to another one. Select the source, press **Copy**, then click
+  the target. **Esc** or pressing Copy again cancels. By default everything is copied; right-click Copy to choose
+  what (style, border, overlay, inverse, advanced). The choice is remembered.
+- **⚙** (gear): settings for all features: the inverse censor style, forced inverse censoring, merging overlapping
+  areas and borders, the watermark, and the stickers and custom styles folders.
+
+The tiles grow with the window, as long as they all fit; a small window scrolls.
+
+## Profile settings
+
+Edits the profile's `config.yml` and `pipeline.yml`. Changes are written when **Save** is pressed; Cancel discards
+them. Your comments and the layout of the files are kept, and the previous version of a saved file is kept in
+`configs/_gui/<profile>/backup/`. Model and backend changes are used the next time a mode starts.
+
+- **Simple**: the backend and device; the models; the eye bars; the video frame rate and the live capture area.
+  - **Add model…** adds an `.onnx` file. **Remove** takes a model out of `pipeline.yml`. The switch turns a model off
+    without removing it: it gets `enabled: false` (see [pipeline.yml](pipeline_config.md#models)) and its labels are
+    not available while it is off.
+  - **Add eye bars…** adds the [eye detection](pipeline_config.md#landmarks-eye-bars) model, for the face labels of
+    the profile's models.
+- **Advanced**: every other setting of both files: threads and workers, every model setting, the live, overlay, HTTP
+  server and ComfyUI settings. Hover over a setting for its description.
+
+Problems that would stop the profile from working (an invalid value, no models switched on, two models with the same
+name, ...) are shown in red and must be fixed before saving. Warnings, such as a model file that does not exist yet,
+are shown in yellow and do not stop saving.
+
+### Recommended model settings
+
+Different models need different settings, e.g. Nevermore works best with class-agnostic NMS and a low score floor,
+and a body segmentation model needs its `person` class renamed to `BODY`. When you choose a model file, the GUI fills
+in the settings from [`gui/model_presets.yml`](../gui/model_presets.yml): the first preset whose pattern matches the
+file. A new model gets all of the preset's settings; for an existing model only the ones it does not have yet are
+filled in. Models that match nothing get a generic default. Add your own models to that file to get their settings
+filled in.
+
+## What the GUI changes
+
+| File | What |
+|------|------|
+| `configs/<profile>/config.yml`, `pipeline.yml` | Only when Save is pressed in Profile settings. |
+| `configs/_gui/gui.yml` | The GUI's own state: last mode and profile, mode settings, what Copy copies, Hide disabled and the sidebar. |
+| `configs/_gui/<profile>/gui_censor.yml` | The GUI's censor settings for the profile, including each style's remembered settings. |
+| `configs/_gui/<profile>/censor_config.yml` | A normal [censor config](censor_config.md), made from `gui_censor.yml`; the modes get it with `--censor-config`. |
+| `configs/_gui/<profile>/cache.yml` | The labels of the profile's models, until `pipeline.yml` changes. |
+| `configs/_gui/<profile>/backup/` | The previous `config.yml` / `pipeline.yml`, from the last save in Profile settings. |
+
+Folders in `configs/` whose name starts with `_` are not profiles. The profile's own `censor_config.yml` is never
+changed by the GUI and is still used from the command line. To use the GUI's censor config there too:
+
+```
+python main.py live --profile nudity --censor-config "configs/_gui/nudity/censor_config.yml"
+```
+
+A new GUI censor config starts with the labels in the profile's `features_to_censor` switched on, censored with a blur,
+and the defaults for everything else.

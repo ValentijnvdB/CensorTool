@@ -347,6 +347,10 @@ def open_profile_settings(profile: str, face_labels: Optional[list[str]], parent
     """Show the profile settings window; True when changes were saved."""
     try:
         settings = ProfileSettings(profile)
+    except ImportError:
+        QMessageBox.critical(parent, 'Profile settings', "Profile settings needs ruamel.yaml:\n"
+                             "pip install -r requirements-ui.txt")
+        return False
     except (OSError, ValueError, ProfileError) as e:
         QMessageBox.critical(parent, 'Profile settings', f"Could not read the profile's settings:\n{e}")
         return False

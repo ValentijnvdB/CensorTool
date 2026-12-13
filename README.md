@@ -19,6 +19,8 @@ How it is censored (bars, blur, pixelation, stickers, ...) is fully configurable
 - Choose per label what is censored and how: style, shape, margins, borders, text or sticker overlays,
   inverse censoring, clipping to the body outline.
 - Group settings in profiles and switch between them.
+- An optional [GUI](docs/gui.md) to pick a mode and profile, edit what is censored (changes apply right away in the
+  real-time modes) and edit the profile's models and settings.
 - An HTTP server to censor images, videos and video streams from other programs, such as the browser extension
   [CensorExtension](https://github.com/ValentijnvdB/CensorExtension).
 - Runs on the CPU or an NVIDIA GPU, with a pure-Python backend or an optional, faster C++ backend.
@@ -40,6 +42,13 @@ python main.py file --profile nudity
 ```
 
 The censored images appear in `data/censored/`.
+
+Prefer a window? Install the GUI and start it:
+
+```
+pip install -r requirements-ui.txt
+python main.py ui
+```
 
 ## Installation
 
@@ -92,7 +101,12 @@ Steps:
    This loads the profile's models, tries every mode and prints which modes should work. See
    [Checking what works](docs/modes/validate.md).
 
-Optionally, install the faster [C++ backend](docs/backends.md).
+Optionally, install the faster [C++ backend](docs/backends.md), and the GUI:
+
+```
+pip install -r requirements-ui.txt   # PySide6 and ruamel.yaml
+python main.py ui                    # or: python main.py gui
+```
 
 ## Usage
 
@@ -107,6 +121,7 @@ python main.py <mode> [arguments]
 | `webcam` | Censor a webcam in real time. | [webcam](docs/modes/live.md) |
 | `overlay` | Censor a window in place, in real time (Linux with X11). | [overlay](docs/modes/overlay.md) |
 | `http` (`https`) | Start the HTTP server. | [http](docs/modes/http.md) |
+| `ui` (`gui`) | Open the GUI (needs `requirements-ui.txt`). | [GUI](docs/gui.md) |
 | `init` | Create the data folders. | |
 | `validate` | Check which features work on this machine. | [validate](docs/modes/validate.md) |
 | `get labels` | Print the labels the profile's models produce (after an `ALL VALID LABELS:` line, one per line) and exit. | |
@@ -140,7 +155,7 @@ Settings are grouped in profiles: folders in `configs/` with three files each.
 | `censor_config.yml` | What is censored and how. | [docs/censor_config.md](docs/censor_config.md) |
 
 Two profiles are included: `nudity` and `privacy`. To make your own, copy one to `configs/<name>/` and edit the
-files; your own profiles are ignored by git. Without `--profile` you are asked to pick one. See
+files, or use **Duplicate** and **Profile settings** in the [GUI](docs/gui.md); your own profiles are ignored by git. Without `--profile` you are asked to pick one. See
 [docs/profiles.md](docs/profiles.md) for more, and for the folders Censor Tool uses.
 
 `censor_config.yml` lists the labels to censor and how each one is censored:
@@ -163,6 +178,7 @@ described in [docs/censor_config.md](docs/censor_config.md).
 
 ## Documentation
 
+- [GUI](docs/gui.md)
 - Modes: [file](docs/modes/file.md), [live and webcam](docs/modes/live.md), [overlay](docs/modes/overlay.md),
   [HTTP server](docs/modes/http.md), [validate](docs/modes/validate.md)
 - [Models](docs/models.md): the models per profile, and how to add other models
