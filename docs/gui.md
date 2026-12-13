@@ -20,6 +20,12 @@ or change the profile's `censor_config.yml`.
   - Files shows its progress and has a **Cancel** button; the other modes run until **Stop** is pressed.
   - **Output** (at the bottom) shows what the mode prints, including errors.
   - One mode runs at a time.
+  - While **Overlay** runs, its page lists the censored windows instead of its settings (those are folded below the
+    list and used at the next start). **Add window…** lets you click a window to censor, **Choose from list…** shows
+    the open windows to pick from, **Stop** stops censoring a window, and the **⋯** menu has *Always censor
+    <program>*. **Auto mode** switches auto mode on and off. Windows over the limit of censored windows (Max
+    windows in Profile settings › Advanced) are covered but not censored: **Censor** or **Show uncensored** them.
+    Overlay keeps running without windows until you stop it; its tray icon works as well.
 - **Profile**: the profile the modes use.
   - **Profile settings** edits the profile's models and settings, see [below](#profile-settings).
   - **Duplicate** copies the profile, with the GUI's censor config for it, under a new name. Use it to try other

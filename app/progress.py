@@ -9,6 +9,14 @@ be mixed in, so a reader only looks at lines that start with PREFIX. Events:
     {"event": "done", "ok": 13, "errors": 1, "skipped": 0}
 
 "error" is only present for status "error".
+
+Overlay mode started with --overlay-control (by the GUI, see app/live/overlay_control.py) reports its windows the
+same way:
+
+    {"event": "overlay", "windows": [{"id": 58720263, "title": "...", "program": "celluloid",
+                                      "state": "censored" | "waiting"}], "auto": false, "limit": 4, "picking": false}
+    {"event": "open_windows", "windows": [{"id": ..., "title": "...", "program": "...", "censored": true}]}
+    {"event": "overlay_message", "level": "warning", "text": "Window limit reached: 'Notes' is not censored. ..."}
 """
 from __future__ import annotations
 
@@ -32,6 +40,12 @@ def parse_line(line: str) -> Optional[dict[str, Any]]:
     return event if isinstance(event, dict) and 'event' in event else None
 
 
+def emit_event(event: dict[str, Any]) -> None:
+    """Write one event line to stdout."""
+    sys.stdout.write(PREFIX + json.dumps(event) + '\n')
+    sys.stdout.flush()
+
+
 class Progress:
     """Reports file mode progress as JSON lines. A disabled Progress does nothing (the tqdm bar is used then)."""
 
@@ -42,10 +56,8 @@ class Progress:
         self.skipped = 0
 
     def _emit(self, event: dict[str, Any]) -> None:
-        if not self.enabled:
-            return
-        sys.stdout.write(PREFIX + json.dumps(event) + '\n')
-        sys.stdout.flush()
+        if self.enabled:
+            emit_event(event)
 
     def start(self, images: int, videos: int) -> None:
         self._emit({'event': 'start', 'images': images, 'videos': videos})

@@ -126,11 +126,12 @@ def start_live_censor(device_id: int, use_vcam: bool, vcam_width: int, vcam_heig
 
 
 def start_overlay_censor(window_ids: list[int] | None, censor_config: Path | str, command: list[str] | None,
-                         curtain: bool, auto: list[str] | None, focused: float | None = None):
+                         curtain: bool, auto: list[str] | None, focused: float | None = None,
+                         control: bool = False):
     from app.live.overlay import start_overlay_censor
     try:
         start_overlay_censor(window_ids, censor_config, command=command, curtain=curtain, auto=auto,
-                             focused=focused)
+                             focused=focused, control=control)
     except (RuntimeError, ValueError) as e:
         logger.error(str(e))
         sys.exit(1)
@@ -346,6 +347,8 @@ def main():
     overlay_parser.add_argument('--focused', nargs='?', const=0.0, default=None, type=delay_arg, metavar='SECONDS',
                                 help='Censor the window that has the focus, after waiting SECONDS (default 0). For '
                                      'starting overlay mode from a shortcut or another program.')
+    # internal: commands on stdin and the windows reported on stdout, for the GUI (app/live/overlay_control.py)
+    overlay_parser.add_argument('--overlay-control', action='store_true', help=argparse.SUPPRESS)
     overlay_parser.add_argument('--curtain', action='store_true',
                                 help='With a command after --: cover the screens while the program starts, so its '
                                      'window is never visible uncensored.')
@@ -408,6 +411,8 @@ def main():
             parser.error("use either --focused or a command after --, not both")
     elif args.curtain:
         parser.error("--curtain needs a command after --")
+    if args.overlay_control and args.mode != 'overlay':
+        parser.error("--overlay-control can only be used with overlay mode")
     if args.auto is not None and args.mode != 'overlay':
         parser.error("--auto can only be used with overlay mode")
     if args.focused is not None:
@@ -538,7 +543,8 @@ def run_mode(args, input_path: Path, output_path: Path, command: list[str] | Non
 
     elif args.mode in ['overlay']:
         start_overlay_censor(window_ids=args.window, censor_config=args.censor_config, command=command,
-                             curtain=args.curtain, auto=args.auto, focused=args.focused)
+                             curtain=args.curtain, auto=args.auto, focused=args.focused,
+                             control=args.overlay_control)
 
     elif args.mode in ['f', 'file', 'files']:
         censor_files(

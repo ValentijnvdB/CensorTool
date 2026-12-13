@@ -53,14 +53,14 @@ MODES: dict[str, ModeSpec] = {m.name: m for m in (
                    description="Only detect (fills the cache), don't censor."),
         OptionSpec('override_cache', 'bool', False, label='Ignore cache', description='Detect again.'),
     ), realtime=False, progress=True),
-    ModeSpec('overlay', 'Overlay', 'Censor windows in place. Click the window to censor after starting.', (
+    ModeSpec('overlay', 'Overlay', 'Censor windows in place. Add the windows to censor once it runs.', (
         OptionSpec('auto', 'bool', False, label='Auto mode',
                    description='Censor every window of the programs in overlay_auto_programs (config.yml) and '
                                'the programs below.'),
         OptionSpec('auto_programs', 'list', [], label='Auto programs', description='E.g. celluloid, mpv.'),
         OptionSpec('command', 'str', '', label='Start program',
                    description='A program to start and censor, e.g. celluloid --new-window video.mp4. '
-                               'Empty: click a window instead.'),
+                               'Empty: add windows once it runs.'),
         OptionSpec('curtain', 'bool', False, label='Curtain',
                    description='Cover the screens while the program starts (only with Start program).'),
     ), realtime=True),
@@ -139,6 +139,7 @@ def build_command(mode: str, profile: str, censor_config: Path, values: dict[str
             cmd += ['--vcam', '--vcam-w', str(int(v['vcam_w'])), '--vcam-h', str(int(v['vcam_h'])),
                     '--vcam-fps', str(int(v['vcam_fps']))]
     elif mode == 'overlay':
+        cmd.append('--overlay-control')  # the GUI adds and removes windows (OverlayPanel)
         programs = [str(p).strip() for p in v['auto_programs'] if str(p).strip()]
         if v['auto'] or programs:
             cmd += ['--auto', *programs]

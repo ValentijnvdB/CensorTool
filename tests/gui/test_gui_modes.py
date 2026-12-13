@@ -33,11 +33,12 @@ def test_file_mode_needs_an_existing_input(tmp_path):
 
 
 def test_overlay_command():
-    assert cmd('overlay') == []
-    assert cmd('overlay', {'auto': True}) == ['--auto']
-    assert cmd('overlay', {'auto_programs': ['mpv', ' ']}) == ['--auto', 'mpv']
+    c = '--overlay-control'  # the GUI adds and removes the windows; before '--' and the program
+    assert cmd('overlay') == [c]
+    assert cmd('overlay', {'auto': True}) == [c, '--auto']
+    assert cmd('overlay', {'auto_programs': ['mpv', ' ']}) == [c, '--auto', 'mpv']
     assert cmd('overlay', {'command': "celluloid 'my video.mp4'", 'curtain': True}) == \
-        ['--curtain', '--', 'celluloid', 'my video.mp4']
+        [c, '--curtain', '--', 'celluloid', 'my video.mp4']
     assert check_values('overlay', {'curtain': True})
     assert check_values('overlay', {'command': '"unclosed'})
 

@@ -111,7 +111,7 @@ LAUNCH_TIMEOUT = 30
 
 def start_overlay_censor(window_ids: list[int] | None = None, censor_config: Path | str | None = None,
                          command: list[str] | None = None, curtain: bool = False,
-                         auto: list[str] | None = None, focused: float | None = None):
+                         auto: list[str] | None = None, focused: float | None = None, control: bool = False):
     """
     Start overlay mode.
 
@@ -123,6 +123,8 @@ def start_overlay_censor(window_ids: list[int] | None = None, censor_config: Pat
         None: auto mode is off (it can be switched on from the tray).
     :param focused: censor the window that has the focus after waiting this many seconds (0: right away).
         None: not used. Not combinable with window_ids or command.
+    :param control: controlled by another program, such as the GUI (see overlay_control): without windows to
+        censor, it waits for commands instead of letting the user click a window.
     """
     if focused is not None and (window_ids or command):
         raise ValueError("The focused window can't be combined with window ids or a command.")
@@ -155,8 +157,8 @@ def start_overlay_censor(window_ids: list[int] | None = None, censor_config: Pat
             targets = list(dict.fromkeys(_resolve_target(w) for w in window_ids))
         elif focused is not None:
             targets = [_focused_target(focused)]
-        elif auto is not None:
-            targets = []  # auto mode finds the windows
+        elif auto is not None or control:
+            targets = []  # auto mode finds the windows, or the controlling program adds them
         else:
             print("Click the window to censor (right click or Escape cancels).")
             window_id = windowing.get().pick_window()
@@ -179,7 +181,7 @@ def start_overlay_censor(window_ids: list[int] | None = None, censor_config: Pat
     # running in the tray.
     quit_when_empty = bool(command or window_ids or focused is not None) and auto is None
     OverlayApp(targets, censor_config, curtain=curtain_widget, started=started,
-               quit_when_empty=quit_when_empty, auto=auto).run()
+               quit_when_empty=quit_when_empty, auto=auto, control=control).run()
 
 
 @dataclass
@@ -343,12 +345,14 @@ class OverlayApp:
 
     def __init__(self, targets: list[int], censor_config: Path | None, curtain: Curtain | None = None,
                  started: StartedProgram | None = None, quit_when_empty: bool = True,
-                 auto: list[str] | None = None):
+                 auto: list[str] | None = None, control: bool = False):
         """
         :param targets: the windows to censor first.
         :param started: the program that was started for overlay mode: its new windows are censored too.
         :param quit_when_empty: stop when no censored window is left (else keep running in the tray).
         :param auto: start auto mode with these programs in addition to the config's; None: auto mode is off.
+        :param control: take commands on stdin and report the windows on stdout (see overlay_control); it keeps
+            running without windows then, so more can be added.
         """
         from .auto import AutoRule, AutoWatcher
         from PySide6.QtWidgets import QApplication
@@ -379,6 +383,10 @@ class OverlayApp:
         self.sources = WindowSources()
         self._bridge = self._make_bridge()
         self.tray = self._make_tray()
+        self.control = None
+        if control:
+            from .overlay_control import OverlayControl
+            self.control = OverlayControl(self)
         for target in targets:
             self.add_window(target)
 
@@ -407,6 +415,7 @@ class OverlayApp:
             discovered = Signal(object)
             auto_matched = Signal(object)
             window_gone = Signal(object)
+            control = Signal(object)  # a command from overlay_control (read on another thread)
             quit_requested = Signal()
 
             def __init__(self):
@@ -416,6 +425,7 @@ class OverlayApp:
                 self.discovered.connect(self._discovered, Qt.QueuedConnection)
                 self.auto_matched.connect(self._auto_matched, Qt.QueuedConnection)
                 self.window_gone.connect(self._window_gone, Qt.QueuedConnection)
+                self.control.connect(self._control, Qt.QueuedConnection)
                 self.quit_requested.connect(self._quit, Qt.QueuedConnection)
 
             @Slot(object)
@@ -439,6 +449,11 @@ class OverlayApp:
             def _window_gone(self, client):
                 app.hidden.discard(client)
                 app.released.discard(client)
+
+            @Slot(object)
+            def _control(self, command):
+                if app.control is not None:
+                    app.control.handle(command)
 
             @Slot()
             def _quit(self):
@@ -584,8 +599,7 @@ class OverlayApp:
                 self.overlay.add_target(client, placeholder=self.HIDDEN_TEXT)
                 self.hidden.add(client)
             else:
-                logger.warning(f"Not censoring window {client:#x}: {limit} windows are censored already "
-                               f"(live_max_windows in config.yml).")
+                self._tell_full(client, limit)
             return
         logger.info(f"Censoring window {client:#x}.")
         # the overlay is shown before anything is captured, so the window is never visible uncensored. Frames
@@ -593,12 +607,30 @@ class OverlayApp:
         self.overlay.add_target(client, since=time.monotonic())
         self.sources.add(client)
 
+    def _tell_full(self, client: int, limit: int):
+        """Tell the user a window was not censored because the window limit is reached (not only in the log)."""
+        try:
+            with _display() as display:
+                title = display.title(client)
+        except Exception:
+            title = ''
+        name = f"'{title}'" if title else f"Window {client:#x}"
+        windows = f"{limit} window{'s' if limit != 1 else ''}"
+        text = (f"Window limit reached: {name} is not censored. At most {windows} can be censored at the same "
+                f"time. Stop censoring another window, or raise the limit: Max windows in Profile settings › "
+                f"Advanced (live_max_windows in config.yml).")
+        logger.warning(text)
+        if self.control is not None:
+            self.control.message(text)
+        elif self.tray is not None:
+            from PySide6.QtWidgets import QSystemTrayIcon
+            self.tray.showMessage('CensorTool overlay', text, QSystemTrayIcon.Warning, 10000)
+
     def censor_hidden(self, client: int):
         if client not in self.hidden:
             return
         if limit := self._full():
-            logger.warning(f"Can't censor window {client:#x}: {limit} windows are censored already "
-                           f"(live_max_windows in config.yml). Stop censoring another window first.")
+            self._tell_full(client, limit)
             return
         logger.info(f"Censoring window {client:#x}.")
         self.hidden.discard(client)
@@ -697,7 +729,7 @@ class OverlayApp:
     def _check_empty(self):
         if self.overlay.targets:
             return
-        if self.quit_when_empty or (self.tray is None and not self.auto_enabled):
+        if self.quit_when_empty or (self.tray is None and not self.auto_enabled and self.control is None):
             self.quit()
         elif not self.auto_enabled:
             logger.info("No windows are censored; add one from the tray icon.")
@@ -790,6 +822,8 @@ class OverlayApp:
             raise self._error
 
     def _cleanup(self):
+        if self.control is not None:
+            self.control.close()
         self.auto_watcher.stop()
         if self.watcher is not None:
             self.watcher.stop()

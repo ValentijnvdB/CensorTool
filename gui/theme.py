@@ -210,6 +210,11 @@ QFrame#card[off="true"] {{
     background: {BG};
     border-color: {OFF_BORDER};
 }}
+QFrame#warningBanner {{
+    background: #3a3020;
+    border: 1px solid {WARNING};
+    border-radius: 8px;
+}}
 QLabel#warning {{
     color: {WARNING};
 }}

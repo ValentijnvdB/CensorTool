@@ -1,6 +1,7 @@
 """Running CensorTool commands (a mode, or `get label_models`) as child processes."""
 from __future__ import annotations
 
+import json
 import os
 import signal
 import sys
@@ -59,6 +60,11 @@ class CommandRunner(QObject):
         process.finished.connect(self._finished)
         self.process = process
         process.start(command[0], command[1:])
+
+    def send(self, command: dict) -> None:
+        """Write a command to the process as a JSON line on its stdin (overlay mode's --overlay-control)."""
+        if self.is_running():
+            self.process.write((json.dumps(command) + '\n').encode())
 
     def stop(self) -> None:
         """Ask the process to stop (Ctrl+C), and kill it if it has not stopped after STOP_TIMEOUT_MS."""

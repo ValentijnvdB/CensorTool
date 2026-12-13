@@ -384,3 +384,97 @@ def test_main_window_duplicates_the_profile(app, profile, monkeypatch):
     assert window.profile_combo.currentText() == 'copy of test'
     assert window.session.profile == 'copy of test'
     window.close()
+
+
+# ---------------------------------------------------------------- overlay: the censored windows
+
+OVERLAY_STATE = {'event': 'overlay', 'limit': 2, 'auto': False, 'picking': False, 'windows': [
+    {'id': 1, 'title': 'clip.mp4', 'program': 'celluloid', 'state': 'censored'},
+    {'id': 2, 'title': '', 'program': '', 'state': 'waiting'}]}
+
+
+def _buttons(widget, text):
+    from PySide6.QtWidgets import QPushButton
+    return [b for b in widget.findChildren(QPushButton) if b.text() == text and b.isVisibleTo(widget)]
+
+
+def test_overlay_panel_sends_commands(app):
+    from PySide6.QtWidgets import QLabel
+    from gui.overlay_panel import OverlayPanel
+    sent = []
+    panel = OverlayPanel(QLabel('settings'))
+    panel.command.connect(sent.append)
+    panel.update_state(OVERLAY_STATE)
+    assert not panel.auto_switch.isChecked()
+    assert 'Untitled window (0x2)' in [label.text() for label in panel.findChildren(QLabel)]
+    assert 'covered but not censored' in panel.note.text()
+
+    _buttons(panel, 'Stop')[0].click()
+    _buttons(panel, 'Censor')[0].click()
+    _buttons(panel, 'Show uncensored')[0].click()
+    panel.pick_button.click()
+    panel.auto_switch.toggle()
+    assert sent == [{'cmd': 'remove', 'window': 1}, {'cmd': 'censor', 'window': 2}, {'cmd': 'remove', 'window': 2},
+                    {'cmd': 'pick'}, {'cmd': 'auto', 'on': True}]
+
+    sent.clear()
+    panel.update_state({**OVERLAY_STATE, 'auto': True, 'picking': True})  # no command back from a report
+    assert sent == [] and panel.auto_switch.isChecked() and not panel.pick_button.isEnabled()
+
+
+def test_overlay_panel_choose_from_list(app):
+    from PySide6.QtWidgets import QLabel
+    from gui.overlay_panel import OverlayPanel
+    sent = []
+    panel = OverlayPanel(QLabel('settings'))
+    panel.command.connect(sent.append)
+    panel.list_button.click()
+    assert sent == [{'cmd': 'list'}]
+    dialog = panel._list_dialog
+    assert not dialog.ok_button.isEnabled()
+    panel.show_open_windows({'event': 'open_windows', 'windows': [
+        {'id': 1, 'title': 'clip.mp4', 'program': 'celluloid', 'censored': True},
+        {'id': 5, 'title': 'Terminal', 'program': 'xterm', 'censored': False},
+        {'id': 6, 'title': 'Mail', 'program': 'evolution', 'censored': False}]})
+    assert not dialog.checks[1].isEnabled() and dialog.checks[1].isChecked()  # censored already
+    dialog.checks[5].setChecked(True)
+    dialog.checks[6].setChecked(True)
+    assert dialog.ok_button.text() == 'Censor 2'
+    panel.update_state({**OVERLAY_STATE, 'windows': [{'id': 6, 'title': 'Mail', 'state': 'censored'}]})
+    assert dialog.chosen() == [5]  # 6 was censored meanwhile
+    dialog.accept()
+    assert sent[-1] == {'cmd': 'add', 'window': 5}
+    wait_until(lambda: panel._list_dialog is None)
+
+
+def test_main_window_shows_the_panel_while_overlay_runs(app, profile):
+    from gui import main_window as mw
+    window = mw.MainWindow('test')
+    window._select_mode('overlay')
+    form = window._forms['overlay']
+    window.running_mode = 'overlay'
+    window._show_overlay_panel()
+    assert window.form_area.widget() is window.overlay_panel
+    assert window.mode_title.text() == 'Overlay: censored windows'
+    assert form.parent() is not None and window.overlay_panel.isAncestorOf(form)  # folded below the windows
+    window._progress_event(OVERLAY_STATE)
+    assert window.status.text() == 'Overlay is censoring 1 window.'
+    window._mode_finished(0, True)
+    assert window.overlay_panel is None
+    assert window.mode_title.text() == 'Overlay settings'
+    assert window.form_area.widget().isAncestorOf(form)
+    window.close()
+
+
+def test_overlay_panel_shows_why_a_window_was_not_added(app, profile):
+    from gui import main_window as mw
+    window = mw.MainWindow('test')
+    window._select_mode('overlay')
+    window.running_mode = 'overlay'
+    window._show_overlay_panel()
+    panel = window.overlay_panel
+    assert panel.message.isHidden()
+    window._progress_event({'event': 'overlay_message', 'level': 'warning', 'text': "Not censoring 'Notes': ..."})
+    assert not panel.message.isHidden() and panel.message_text.text() == "Not censoring 'Notes': ..."
+    window._mode_finished(0, True)
+    window.close()

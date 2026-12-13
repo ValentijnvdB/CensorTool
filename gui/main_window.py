@@ -47,6 +47,7 @@ class MainWindow(QMainWindow):
         self._close_after_stop = False
         self._forms: dict[str, OptionForm] = {}
         self.censor_window = None
+        self.overlay_panel = None  # the censored windows, while overlay mode runs (gui.overlay_panel)
 
         self._save_state_timer = QTimer(self)
         self._save_state_timer.setSingleShot(True)
@@ -356,7 +357,33 @@ class MainWindow(QMainWindow):
         self.progress_bar.setRange(0, 0)  # busy until the first event
         self.status.setText(f"{MODES[mode].title} is starting…")
         self.runner.start(command)
+        if mode == 'overlay':
+            self._show_overlay_panel()
         self._update_controls()
+
+    def _show_overlay_panel(self) -> None:
+        """While overlay mode runs, its page shows the censored windows; the settings are folded below them."""
+        from gui.overlay_panel import OverlayPanel
+        form = self._forms['overlay']
+        form.setParent(None)  # out of the settings holder, which is replaced
+        panel = OverlayPanel(form)
+        panel.command.connect(self.runner.send)
+        old = self.form_area.takeWidget()
+        if old is not None:
+            old.deleteLater()
+        self.form_area.setWidget(panel)
+        self.overlay_panel = panel
+        self.mode_title.setText('Overlay: censored windows')
+        self.mode_description.setText('Add windows to censor, or stop censoring them. The overlay keeps running '
+                                      'without windows until you stop it.')
+
+    def _hide_overlay_panel(self) -> None:
+        if self.overlay_panel is None:
+            return
+        panel, self.overlay_panel = self.overlay_panel, None
+        panel.close_dialogs()
+        panel.release_settings_form(self._forms['overlay'])
+        self._select_mode(self.state.mode)  # the settings again
 
     def _progress_event(self, event: dict) -> None:
         kind = event.get('event')
@@ -370,6 +397,14 @@ class MainWindow(QMainWindow):
             self.progress_bar.setValue(self.progress_bar.value() + 1)
             if event.get('status') == 'error':
                 self._log(f"Failed: {event.get('path')}: {event.get('error')}")
+        elif kind == 'overlay' and self.overlay_panel is not None:
+            self.overlay_panel.update_state(event)
+            count = sum(1 for w in event.get('windows') or [] if w.get('state') == 'censored')
+            self.status.setText(f"Overlay is censoring {count} window{'s' if count != 1 else ''}.")
+        elif kind == 'open_windows' and self.overlay_panel is not None:
+            self.overlay_panel.show_open_windows(event)
+        elif kind == 'overlay_message' and self.overlay_panel is not None:
+            self.overlay_panel.show_message(event)
         elif kind == 'done':
             self._file_summary = (f"{event.get('ok', 0)} censored, {event.get('errors', 0)} failed, "
                                   f"{event.get('skipped', 0)} skipped.")
@@ -388,6 +423,7 @@ class MainWindow(QMainWindow):
                 self._toggle_log()
         self.progress_bar.hide()
         self.running_mode = None
+        self._hide_overlay_panel()
         self._update_controls()
         if self._close_after_stop:
             self.close()

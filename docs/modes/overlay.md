@@ -38,6 +38,11 @@ focused window is the terminal itself, so give a delay in seconds (`--focused 3`
 meantime. Overlay mode stops with an error when the desktop or a panel has the focus. Each start is a separate
 overlay mode with its own tray icon. `--focused` can be combined with `--auto`, but not with `--window` or `--`.
 
+## In the GUI
+
+Started from the [GUI](../gui.md), the Overlay page lists the censored windows while overlay mode runs, with buttons
+to add windows (by clicking one, or from a list of the open windows) and to stop censoring them, like the tray menu.
+
 ## Tray menu
 
 A tray icon has *Add window...*, *Stop censoring* (a list of the censored windows), *Hidden windows* (see
