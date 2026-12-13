@@ -63,7 +63,7 @@ class ToggleSwitch(QAbstractButton):
         p.setRenderHint(QPainter.Antialiasing)
         w, h = 40, 22
         x0, y0 = (self.width() - w) / 2, (self.height() - h) / 2
-        off, on = QColor(theme.TOGGLE_OFF), QColor(theme.SUCCESS)
+        off, on = QColor(theme.TOGGLE_OFF), QColor(theme.ACCENT)
         t = self._pos
         track = QColor(int(off.red() + (on.red() - off.red()) * t), int(off.green() + (on.green() - off.green()) * t),
                        int(off.blue() + (on.blue() - off.blue()) * t))
