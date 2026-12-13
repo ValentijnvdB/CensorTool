@@ -47,12 +47,13 @@ half a second, without a restart.
   key/value editor.
 - **Border**, **Overlay** (a sticker or text) and **Inverse**: switches for the selected feature, with their settings
   in the sidebar when they are on.
-- **Sidebar**: the settings of the selected feature's style, border and overlay, and under **Advanced** the minimum
-  probability, safety margins, shape and **Clip to**. Clip to lists the labels of segmentation models (such as
-  `BODY`); without a segmentation model in the profile it is not available. The sidebar can be collapsed.
+- **Sidebar**: the settings of the selected feature's style; under **Shape**, the shape of the censored area and
+  **Clip to**; the border and overlay settings; and under **Advanced** the minimum probability and the safety
+  margins. Clip to lists the labels of segmentation models (such as `BODY`); without a segmentation model in the
+  profile it is not available. The sidebar can be collapsed.
 - **Copy**: copies settings from the selected feature to another one. Select the source, press **Copy**, then click
   the target. **Esc** or pressing Copy again cancels. By default everything is copied; right-click Copy to choose
-  what (style, border, overlay, inverse, advanced). The choice is remembered.
+  what (style, border, overlay, inverse, shape and advanced settings). The choice is remembered.
 - **⚙** (gear): settings for all features: the inverse censor style, forced inverse censoring, merging overlapping
   areas and borders, the watermark, and the stickers and custom styles folders.
 

@@ -216,14 +216,17 @@ def test_sidebar_border_overlay_and_advanced_edits_go_to_the_right_settings(cens
     forms = _sidebar_forms(w)
     forms[('color', 'thickness')].widgets['thickness'].setValue(5)
     forms[('probability', 'stickers')].widgets['stickers'].setText('plants, cats')
-    forms[('min_probability', 'width_area_safety', 'height_area_safety', 'time_safety', 'shape',
-           'clip_to')].widgets['min_probability'].setValue(0.6)
+    forms[('min_probability', 'width_area_safety', 'height_area_safety', 'time_safety')
+          ].widgets['min_probability'].setValue(0.6)
+    shape = forms[('shape', 'clip_to')].widgets['shape']  # its own Shape section, above Advanced
+    shape.setCurrentIndex(shape.findText('circle'))
 
     face = w.config.features['face']
     assert face.border == {'color': [0, 0, 0], 'thickness': 5}
     assert face.overlay_settings['sticker'] == {'probability': 1.0, 'stickers': ['plants', 'cats']}
-    assert face.advanced['min_probability'] == 0.6
+    assert face.advanced['min_probability'] == 0.6 and face.advanced['shape'] == 'circle'  # both sections kept
     box = w.config.to_censor_config()['feature_overrides']['face']
+    assert box['shape'] == 'circle' and box['min_probability'] == 0.6
     assert box['border'] == {'color': [0, 0, 0], 'thickness': 5}
     assert box['overlay']['stickers'] == ['plants', 'cats']
 

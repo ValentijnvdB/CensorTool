@@ -28,7 +28,8 @@ EXTRA_TILE = QSize(200, 72)
 TILE_MAX_SCALE = 1.7  # tiles grow up to this when there is room for all of them
 SIDEBAR_WIDTH = (320, 460)  # min and max; about 30% of the window in between
 COPY_PART_TITLES = {'style': 'Censor style', 'border': 'Border', 'overlay': 'Overlay', 'inverse': 'Inverse',
-                    'advanced': 'Advanced settings'}
+                    'advanced': 'Shape and advanced settings'}
+SHAPE_KEYS = ('shape', 'clip_to')  # shown in their own section, above the Advanced settings
 OVERLAY_TITLES = {'sticker': 'Sticker', 'text': 'Text'}
 
 
@@ -580,6 +581,14 @@ class CensorConfigWindow(QWidget):
                                                lambda values: self._set_style_settings(label, values)))
         layout.addWidget(style)
 
+        specs, texts, hints = self._advanced_specs(label)
+        shape = Section('Shape')
+        shape_form = OptionForm([s for s in specs if s.key in SHAPE_KEYS], feature.advanced, choice_texts=texts,
+                                empty_hints=hints)
+        shape_form.valuesChanged.connect(lambda _k, f=shape_form: self._set_advanced(label, f.values()))
+        shape.add(shape_form)
+        layout.addWidget(shape)
+
         if feature.border_enabled:
             border = Section('Border')
             border_form = OptionForm(border_options(), feature.border)
@@ -610,8 +619,7 @@ class CensorConfigWindow(QWidget):
 
         advanced = Section('Advanced', collapsible=True, collapsed=self.advanced_collapsed)
         advanced.header.clicked.connect(lambda: setattr(self, 'advanced_collapsed', advanced.body.isHidden()))
-        specs, texts, hints = self._advanced_specs(label)
-        advanced_form = OptionForm(specs, feature.advanced, choice_texts=texts, empty_hints=hints)
+        advanced_form = OptionForm([s for s in specs if s.key not in SHAPE_KEYS], feature.advanced)
         advanced_form.valuesChanged.connect(lambda _k, f=advanced_form: self._set_advanced(label, f.values()))
         advanced.add(advanced_form)
         layout.addWidget(advanced)
@@ -619,7 +627,7 @@ class CensorConfigWindow(QWidget):
 
     def _advanced_specs(self, label: str) -> tuple[list[OptionSpec], dict, dict]:
         """
-        The Advanced settings of a feature. clip_to lists the labels of segmentation models (the only ones that
+        The advanced settings of a feature (shown in the Shape and Advanced sections). clip_to lists the labels of segmentation models (the only ones that
         have outlines to clip to), shown by their names; shape mask only for a segmentation label itself.
         """
         segmentation = self.session.segmentation_labels
@@ -664,7 +672,9 @@ class CensorConfigWindow(QWidget):
         self._changed()
 
     def _set_advanced(self, label: str, values: dict) -> None:
-        self.config.features[label].advanced = values
+        """values: those of the Shape or the Advanced section (both are the feature's advanced settings)."""
+        feature = self.config.features[label]
+        feature.advanced = {**feature.advanced, **values}
         self._changed()
 
     # ------------------------------------------------------------ copy
