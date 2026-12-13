@@ -6,6 +6,7 @@ Run with:
 """
 
 import json
+import time
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -1169,3 +1170,57 @@ class TestStickerFile:
         response = await sticker_file(make_query_request(match_info={"path": path}))
 
         assert response.status == 404
+
+
+class TestDefaultCensorConfigReload:
+    """The server rereads the profile's censor config when the file changes (e.g. edited in the GUI)."""
+
+    @pytest.fixture
+    def config_file(self, tmp_path, monkeypatch):
+        import app.config
+        from server import helpers
+
+        path = tmp_path / "censor_config.yml"
+        path.write_text("features_to_censor: [face]\ndefault_censor_config:\n  censor_style: {type: blur}\n")
+        monkeypatch.setattr(app.config, "_default_censor_config_path", path)
+        monkeypatch.setattr(helpers, "_default_censor_config", app.config.read_censor_config_from_file())
+        monkeypatch.setattr(helpers, "_default_censor_config_hash", app.config.censor_config_file_hash())
+        monkeypatch.setattr(helpers, "_last_censor_config_check", 0.0)
+        return path
+
+    def test_a_changed_file_is_reread(self, config_file):
+        from server import helpers
+
+        assert helpers.get_default_censor_config()["features_to_censor"] == ["face"]
+        config_file.write_text("features_to_censor: [face, eyes]\n"
+                               "default_censor_config:\n  censor_style: {type: pixel}\n")
+        assert helpers.reload_default_censor_config_if_changed(force=True)
+        config = helpers.get_default_censor_config()
+        assert config["features_to_censor"] == ["face", "eyes"]
+        assert config["default_censor_config"]["censor_style"]["type"] == "pixel"
+
+    def test_an_unchanged_file_is_not_reread(self, config_file):
+        from server import helpers
+
+        assert not helpers.reload_default_censor_config_if_changed(force=True)
+
+    def test_checks_at_most_every_interval(self, config_file, monkeypatch):
+        from server import helpers
+
+        monkeypatch.setattr(helpers, "_last_censor_config_check", time.monotonic())
+        config_file.write_text("features_to_censor: [eyes]\ndefault_censor_config:\n  censor_style: {type: blur}\n")
+        assert not helpers.reload_default_censor_config_if_changed()
+        assert helpers.reload_default_censor_config_if_changed(force=True)
+
+    def test_an_invalid_file_keeps_the_previous_config(self, config_file):
+        from server import helpers
+
+        config_file.write_text("features_to_censor: [face\n")  # invalid YAML, e.g. halfway an edit
+        assert not helpers.reload_default_censor_config_if_changed(force=True)
+        assert helpers.get_default_censor_config()["features_to_censor"] == ["face"]
+
+    def test_no_reloading_without_a_file(self, monkeypatch):
+        from server import helpers
+
+        monkeypatch.setattr(helpers, "_default_censor_config_hash", None)
+        assert not helpers.reload_default_censor_config_if_changed(force=True)

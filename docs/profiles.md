@@ -23,7 +23,8 @@ configs/
 | `censor_config.yml` | What is censored and how. | [censor_config.md](censor_config.md) |
 
 A profile needs all three files. Changes to `config.yml` and `censor_config.yml` are picked up while live, webcam
-or overlay censoring runs; `pipeline.yml` is only read at startup.
+or overlay censoring runs, and changes to `censor_config.yml` also while the HTTP server runs; `pipeline.yml` is
+only read at startup.
 
 ### Picking a profile
 

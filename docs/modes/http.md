@@ -8,7 +8,8 @@ python main.py http [--host localhost] [--port 8443] [--ssl --ssl-cert certs/cer
 
 Starts a server with endpoints to censor images (`/censor_image`), videos (`/censor_video`, `/videos`) and a stream of
 frames over a WebSocket (`/censor_frame`), and to only detect (`/detect_features`). The models are loaded once at
-startup; a request can send its own censor config. This is what
+startup; a request can send its own censor config. A request without one uses the profile's `censor_config.yml`,
+which is reread when the file changes, without a restart. This is what
 [CensorExtension](https://github.com/ValentijnvdB/CensorExtension) uses.
 
 The endpoints and their request and response formats are described in [http_api.md](../http_api.md). Server

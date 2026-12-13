@@ -681,6 +681,11 @@ def config_file_hash() -> str:
     return hash_utils.md5_for_file(_config_path, 16)
 
 
+def censor_config_file_hash() -> str:
+    """Hash of the profile's censor config file in use (as read_censor_config_from_file_w_hash computes it)."""
+    return hash_utils.md5_for_file(_default_censor_config_path, 16)
+
+
 def reload_config_if_changed(prev_hash: str) -> tuple[bool, str]:
     """
     Reload the config.yml settings into CONFIG if the file has changed since prev_hash.
