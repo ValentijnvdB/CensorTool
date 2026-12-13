@@ -232,6 +232,13 @@ mode:
 
 An entry the GUI can't use is skipped with a warning.
 
+#### icon.svg or icon.png (optional, for the GUI)
+
+The GUI shows a small picture of each feature's style on its tile, and on the style's own tile. For a custom style
+that is an `icon.svg` or `icon.png` in its folder (the SVG if there are both). It is shown at about 30×18 pixels,
+filled and cropped in the middle, so draw it about 5:3 wide, e.g. 60×36. Without an icon the tile shows the style's
+first letter. The backends don't read it. The [example style](examples/custom_censor_style/frosted_glass/) has one.
+
 ## Shapes
 
 | Shape       | Description |

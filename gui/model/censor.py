@@ -141,6 +141,8 @@ class GlobalSettings:
 class GuiCensorConfig:
     features: dict[str, FeatureSettings] = field(default_factory=dict)  # label -> settings
     globals: GlobalSettings = field(default_factory=GlobalSettings)
+    # the order of the feature tiles (labels), as the user arranged them; empty: not arranged yet (sort_order)
+    order: list[str] = field(default_factory=list)
 
     # -------------------------------------------------------- labels
 
@@ -164,13 +166,42 @@ class GuiCensorConfig:
         name = (name or '').strip()
         self.features[label].display_name = name if name and name != label else None
 
+    SORTS = ('enabled', 'name')
+
+    def _sorted(self, labels: Iterable[str], by: str = 'enabled') -> list[str]:
+        """by 'enabled': enabled first, then alphabetically by the shown name; by 'name': only by the shown name."""
+        if by not in self.SORTS:
+            raise ValueError(f"not a sort: {by!r}")
+        return sorted(labels, key=lambda label: (by == 'enabled' and not self.features[label].enabled,
+                                                 self.display_name(label).casefold(), label))
+
     def sorted_labels(self, labels: Optional[Iterable[str]] = None, hide_disabled: bool = False) -> list[str]:
-        """The labels as the feature tiles show them: enabled first, then alphabetically by their shown name."""
+        """
+        The labels as the feature tiles show them: in the user's order; labels not in it (new ones) follow, sorted
+        (enabled first, then by shown name). Without an order, all are sorted that way.
+        """
         labels = list(self.features if labels is None else labels)
         if hide_disabled:
             labels = [label for label in labels if self.features[label].enabled]
-        return sorted(labels, key=lambda label: (not self.features[label].enabled,
-                                                 self.display_name(label).casefold(), label))
+        position = {label: i for i, label in enumerate(self.order)}
+        arranged = sorted((label for label in labels if label in position), key=position.__getitem__)
+        return arranged + self._sorted(label for label in labels if label not in position)
+
+    def fix_order(self) -> None:
+        """Store the current order (if there is none yet), so tiles keep their place, e.g. when switched on."""
+        self.order = self.sorted_labels()
+
+    def sort_order(self, by: str = 'enabled') -> None:
+        """Arrange all features sorted (see _sorted)."""
+        self.order = self._sorted(self.features, by)
+
+    def move_label(self, label: str, before: Optional[str] = None) -> None:
+        """Move a feature's tile before another one (None: to the end)."""
+        if label not in self.features or label == before:
+            return
+        order = [other for other in self.sorted_labels() if other != label]
+        order.insert(order.index(before) if before in order else len(order), label)
+        self.order = order
 
     # -------------------------------------------------------- editing
 
@@ -269,9 +300,12 @@ class GuiCensorConfig:
             if d['display_name'] is None:
                 del d['display_name']
             return d
-        return {'version': FORMAT_VERSION,
+        data = {'version': FORMAT_VERSION,
                 'features': {label: feature(f) for label, f in self.features.items()},
                 'globals': copy.deepcopy(self.globals.__dict__)}
+        if self.order:
+            data['order'] = list(self.order)
+        return data
 
     @classmethod
     def from_dict(cls, data: dict) -> 'GuiCensorConfig':
@@ -284,6 +318,15 @@ class GuiCensorConfig:
         for label, d in features.items():
             config.features[str(label)] = _feature_from_dict(str(label), d)
         config.globals = _globals_from_dict(data.get('globals'))
+        order = data.get('order') or []
+        if not isinstance(order, list):
+            logger.warning("gui_censor.yml: 'order' is not a list, ignored.")
+            order = []
+        seen = set()
+        for label in map(str, order):
+            if label in config.features and label not in seen:  # unknown labels and repeats are dropped
+                config.order.append(label)
+                seen.add(label)
         return config
 
 

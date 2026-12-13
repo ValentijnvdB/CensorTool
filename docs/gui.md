@@ -43,17 +43,21 @@ or change the profile's `censor_config.yml`.
 What is censored and how. Changes are saved right away; a running live, webcam, overlay or HTTP mode uses them within
 half a second, without a restart.
 
-- **Features**: a tile for every label the profile's models produce. The switch turns censoring of that label on or
-  off; switched-off tiles are grey.
+- **Features**: a tile for every label the profile's models produce, with its censor style (a small picture and its
+  name). The switch turns censoring of that label on or off; switched-off tiles are grey.
   - Click a tile to select it: its censor style is shown below, its settings in the sidebar.
-  - Right-click a tile to give it another name (only shown in the GUI) or show the label again.
-  - **Refresh** sorts the tiles (switched on first, then by name); **Hide disabled** hides the switched-off ones.
+  - Right-click a tile to give it another name (only shown in the GUI), show the label again, or move it to the
+    start or end.
+  - Drag a tile to put it somewhere else. The tiles keep their place, also when switched on or off; features that
+    are new (from a model added later) come last. **Sort** arranges them once: switched on first then by name, or
+    only by name. **Hide disabled** hides the switched-off ones.
   - The labels are read from the models the first time a profile is opened, which takes a moment. They are read
     again when the profile's `pipeline.yml` changes.
 - **Censor style**: click a style to use it for the selected feature. Each style remembers its own settings, so
   switching back restores them. Custom styles ([custom censor styles](censor_config.md#custom-censor-styles)) are
   listed too; an `options.yml` next to the style describes its settings, without one the sidebar shows a simple
-  key/value editor.
+  key/value editor. An `icon.svg` or `icon.png` next to it is its picture on the tiles
+  ([details](censor_config.md#iconsvg-or-iconpng-optional-for-the-gui)).
 - **Border**, **Overlay** (a sticker or text) and **Inverse**: switches for the selected feature, with their settings
   in the sidebar when they are on.
 - **Sidebar**: the settings of the selected feature's style; under **Shape**, the shape of the censored area and

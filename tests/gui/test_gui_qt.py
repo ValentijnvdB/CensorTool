@@ -9,7 +9,7 @@ import pytest
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 pytest.importorskip('PySide6')
 
-from PySide6.QtCore import QEventLoop, QTimer  # noqa: E402
+from PySide6.QtCore import QEventLoop, QPoint, QTimer  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from app.progress import PREFIX  # noqa: E402
@@ -164,12 +164,48 @@ def test_censor_window_edits_are_saved(censor_window):
     assert 'eyes' in generated['features_to_censor']
 
 
-def test_censor_window_sorts_only_on_refresh(censor_window):
+def test_censor_window_tiles_keep_their_place(censor_window):
+    from gui.model import censor
     w = censor_window
     w.feature_tiles['nipple_exposed'].switch.toggle()
-    assert w.order[-1] == 'nipple_exposed'  # not moved yet
     w._refresh_order()
+    assert w.order[-1] == 'nipple_exposed'  # switching on does not move it
+    w._sort('enabled')
     assert w.order[:2] == ['face', 'nipple_exposed']
+    w.session.save_now()
+    assert censor.load(w.session.profile).order[:2] == ['face', 'nipple_exposed']
+
+
+def test_censor_window_moves_tiles(censor_window):
+    w = censor_window
+    first, last = w.order[0], w.order[-1]
+    w.feature_tiles[last].moveRequested.emit('start')
+    assert w.order[:2] == [last, first]
+    w.feature_tiles[last].moveRequested.emit('end')
+    assert w.order[-1] == last
+    w.feature_box.dropped.emit(last, first)  # dragged onto the first tile
+    assert w.order[0] == last
+    assert [t.label for t in w.feature_box.tiles] == w.order
+
+
+def test_censor_window_drop_target(censor_window):
+    w = censor_window
+    w.show()
+    wait_until(lambda: w.feature_box.tiles[0].isVisible())
+    tiles = w.feature_box.tiles
+    left = tiles[1].geometry().center() - QPoint(20, 0)
+    right = tiles[1].geometry().center() + QPoint(20, 0)
+    assert w.feature_box.target(left)[0] == tiles[1].label
+    assert w.feature_box.target(right)[0] == tiles[2].label
+    assert w.feature_box.target(tiles[-1].geometry().center() + QPoint(20, 0))[0] is None
+
+
+def test_feature_tile_shows_its_style(censor_window):
+    w = censor_window
+    w._feature_clicked('face')
+    w._style_clicked('pixel')
+    tile = w.feature_tiles['face']
+    assert tile.style_name.text() == 'Pixelate' and not tile.style_picture.pixmap().isNull()
 
 
 def test_censor_window_hide_disabled(censor_window):

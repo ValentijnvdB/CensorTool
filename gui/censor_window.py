@@ -7,10 +7,10 @@ from __future__ import annotations
 
 from typing import Callable, Optional
 
-from PySide6.QtCore import QEvent, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QKeySequence, QShortcut
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QFrame, QHBoxLayout, QInputDialog, QLabel, QMenu, QPushButton,
-                               QScrollArea, QVBoxLayout, QWidget, QWidgetAction)
+from PySide6.QtCore import QEvent, QMimeData, QPoint, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QDrag, QKeySequence, QShortcut
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFrame, QHBoxLayout, QInputDialog, QLabel, QMenu,
+                               QPushButton, QScrollArea, QVBoxLayout, QWidget, QWidgetAction)
 
 from gui import theme
 from gui.flow_layout import FlowLayout
@@ -19,6 +19,7 @@ from gui.model.censor import COPY_PARTS, FeatureSettings
 from gui.model.options import OVERLAY_TYPES, OptionSpec, advanced_options, border_options, overlay_options
 from gui.model.state import GuiState
 from gui.session import ProfileSession
+from gui.style_swatch import swatch as style_swatch
 from gui.styles import StyleCatalog, style_title
 from gui.widgets import OptionForm, Tile, ToggleSwitch
 
@@ -64,27 +65,136 @@ class SwitchTile(Tile):
         self.set_off(not on)
 
 
+FEATURE_MIME = 'application/x-censortool-feature'  # a feature tile being dragged: its label
+
+
 class FeatureTile(SwitchTile):
+    """A feature: its name, its censor style (picture and name), an on/off switch. Drag it to move it."""
     renameRequested = Signal()
     resetNameRequested = Signal()
+    moveRequested = Signal(str)  # 'start' or 'end'
 
     def __init__(self, label: str):
         super().__init__(label, FEATURE_TILE)
         self.label = label
         self.setContextMenuPolicy(Qt.CustomContextMenu)
         self.customContextMenuRequested.connect(self._menu)
+        self.style_picture = QLabel()
+        self.style_picture.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.style_name = _label('', 'muted')
+        self.style_name.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.bottom.insertWidget(0, self.style_picture)
+        self.bottom.insertSpacing(1, 6)
+        self.bottom.insertWidget(2, self.style_name)
+        self._press: Optional[QPoint] = None
 
-    def update_from(self, feature: FeatureSettings, shown_name: str) -> None:
+    def update_from(self, feature: FeatureSettings, shown_name: str, icon=None) -> None:
+        """icon: the style's icon file, for a custom style (StyleCatalog.icon)."""
         self.set_title(shown_name)
         self.setToolTip(shown_name if shown_name == self.label else f"{shown_name} ({self.label})")
         self.set_on(feature.enabled)
+        self.style_picture.setPixmap(style_swatch(feature.style, feature.style_settings.get(feature.style),
+                                                  dimmed=not feature.enabled, scale=self.devicePixelRatioF() or 1.0,
+                                                  icon=icon))
+        title = style_title(feature.style)
+        self.style_name.setText(self.style_name.fontMetrics().elidedText(title, Qt.ElideRight, 110))
+        self.style_name.setToolTip(title)
 
     def _menu(self, pos) -> None:
         menu = QMenu(self)
         menu.addAction('Rename…', self.renameRequested.emit)
         if self.title() != self.label:
             menu.addAction('Show the label again', self.resetNameRequested.emit)
+        menu.addSeparator()
+        menu.addAction('Move to start', lambda: self.moveRequested.emit('start'))
+        menu.addAction('Move to end', lambda: self.moveRequested.emit('end'))
         menu.exec(self.mapToGlobal(pos))
+
+    # dragging: the feature box (FeatureBox) takes the drop
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        self._press = event.position().toPoint() if event.button() == Qt.LeftButton else None
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event) -> None:  # noqa: N802
+        if (self._press is None or not (event.buttons() & Qt.LeftButton)
+                or (event.position().toPoint() - self._press).manhattanLength()
+                < QApplication.startDragDistance()):
+            super().mouseMoveEvent(event)
+            return
+        self._press = None
+        self.setDown(False)  # a drag is not a click
+        drag = QDrag(self)
+        data = QMimeData()
+        data.setData(FEATURE_MIME, self.label.encode())
+        drag.setMimeData(data)
+        picture = self.grab()
+        drag.setPixmap(picture)
+        drag.setHotSpot(event.position().toPoint())
+        drag.exec(Qt.MoveAction)
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+        self._press = None
+        super().mouseReleaseEvent(event)
+
+
+class FeatureBox(QWidget):
+    """The feature tiles; a tile dropped on it moves there (a line shows where)."""
+    dropped = Signal(str, object)  # label, the label to put it before (None: at the end)
+
+    def __init__(self):
+        super().__init__()
+        self.setAcceptDrops(True)
+        self.tiles: list[FeatureTile] = []  # in the order shown
+        self.marker = QFrame(self)
+        self.marker.setStyleSheet(f"background: {theme.ACCENT}; border-radius: 2px;")
+        self.marker.hide()
+
+    def target(self, pos: QPoint) -> tuple[Optional[str], Optional[FeatureTile], bool]:
+        """Where a drop at pos goes: (the label to put it before, the tile next to the line, line on its right)."""
+        shown = [tile for tile in self.tiles if tile.isVisible()]
+        if not shown:
+            return None, None, False
+        nearest = min(shown, key=lambda tile: (tile.geometry().center() - pos).manhattanLength())
+        after = pos.x() > nearest.geometry().center().x()
+        if not after:
+            return nearest.label, nearest, False
+        index = shown.index(nearest)
+        before = shown[index + 1].label if index + 1 < len(shown) else None
+        return before, nearest, True
+
+    def _show_marker(self, pos: QPoint) -> None:
+        _, tile, right = self.target(pos)
+        if tile is None:
+            self.marker.hide()
+            return
+        geometry = tile.geometry()
+        x = geometry.right() + 4 if right else geometry.left() - 6
+        self.marker.setGeometry(x, geometry.top(), 3, geometry.height())
+        self.marker.raise_()
+        self.marker.show()
+
+    def dragEnterEvent(self, event) -> None:  # noqa: N802
+        if event.mimeData().hasFormat(FEATURE_MIME):
+            event.acceptProposedAction()
+            self._show_marker(event.position().toPoint())
+
+    def dragMoveEvent(self, event) -> None:  # noqa: N802
+        if event.mimeData().hasFormat(FEATURE_MIME):
+            event.acceptProposedAction()
+            self._show_marker(event.position().toPoint())
+
+    def dragLeaveEvent(self, event) -> None:  # noqa: N802
+        self.marker.hide()
+
+    def dropEvent(self, event) -> None:  # noqa: N802
+        self.marker.hide()
+        if not event.mimeData().hasFormat(FEATURE_MIME):
+            return
+        label = bytes(event.mimeData().data(FEATURE_MIME)).decode()
+        before, _, _ = self.target(event.position().toPoint())
+        event.acceptProposedAction()
+        if before != label:
+            self.dropped.emit(label, before)
 
 
 class Section(QWidget):
@@ -185,10 +295,13 @@ class CensorConfigWindow(QWidget):
         self.copy_button.customContextMenuRequested.connect(self._copy_menu)
         self.copy_button.clicked.connect(self._copy_clicked)
         header.addWidget(self.copy_button)
-        refresh = QPushButton('Refresh')
-        refresh.setToolTip('Sort the features: enabled first, then by name.')
-        refresh.clicked.connect(self._refresh_order)
-        header.addWidget(refresh)
+        sort = QPushButton('Sort')
+        sort.setToolTip('Drag the features to arrange them, or sort them once.')
+        sort_menu = QMenu(sort)
+        sort_menu.addAction('Enabled first, then by name', lambda: self._sort('enabled'))
+        sort_menu.addAction('By name', lambda: self._sort('name'))
+        sort.setMenu(sort_menu)
+        header.addWidget(sort)
         self.hide_button = QPushButton('Hide disabled')
         self.hide_button.setCheckable(True)
         self.hide_button.setChecked(self.state.hide_disabled)
@@ -220,7 +333,8 @@ class CensorConfigWindow(QWidget):
         self.labels_note.hide()
         root.addWidget(self.labels_note)
 
-        self.feature_box = QWidget()
+        self.feature_box = FeatureBox()
+        self.feature_box.dropped.connect(self._move_feature)
         self.feature_flow = FlowLayout(self.feature_box, item_size=FEATURE_TILE)
         root.addWidget(self.feature_box)
 
@@ -399,9 +513,25 @@ class CensorConfigWindow(QWidget):
         return labels
 
     def _refresh_order(self) -> None:
-        """Sort the tiles (enabled first, then by name) and apply Hide disabled."""
+        """Lay the tiles out in the user's order, with Hide disabled."""
+        if not self.config.order:
+            self.config.fix_order()  # from now on the tiles keep their place (saved with the next change)
         self.order = self.config.sorted_labels(self._visible_labels(), hide_disabled=self.state.hide_disabled)
         self._layout_feature_tiles()
+
+    def _sort(self, by: str) -> None:
+        self.config.sort_order(by)
+        self._changed()
+        self._refresh_order()
+
+    def _move_feature(self, label: str, before: Optional[str]) -> None:
+        self.config.move_label(label, before)
+        self._changed()
+        self._refresh_order()
+
+    def _move_to(self, label: str, where: str) -> None:
+        order = self.config.sorted_labels()
+        self._move_feature(label, order[0] if where == 'start' and order else None)
 
     def _layout_feature_tiles(self) -> None:
         self.feature_flow.clear()
@@ -416,10 +546,12 @@ class CensorConfigWindow(QWidget):
                 tile.switched.connect(lambda on, label=label: self._feature_switched(label, on))
                 tile.renameRequested.connect(lambda label=label: self._rename(label))
                 tile.resetNameRequested.connect(lambda label=label: self._set_name(label, None))
+                tile.moveRequested.connect(lambda where, label=label: self._move_to(label, where))
                 self.feature_tiles[label] = tile
-            tile.update_from(self.config.features[label], self.config.display_name(label))
+            self._refresh_tile(label)
             self.feature_flow.addWidget(tile)
             tile.show()
+        self.feature_box.tiles = [self.feature_tiles[label] for label in self.order]
         self.feature_box.updateGeometry()
         self._update_selection()
         self._schedule_fit()
@@ -429,9 +561,18 @@ class CensorConfigWindow(QWidget):
         self.save_state()
         self._refresh_order()
 
+    def _refresh_tile(self, label: Optional[str]) -> None:
+        """Show a feature's name, style and switch on its tile again."""
+        tile = self.feature_tiles.get(label) if label else None
+        if tile is not None:
+            feature = self.config.features[label]
+            icon = self.catalog.icon(feature.style) if self.catalog is not None else None
+            tile.update_from(feature, self.config.display_name(label), icon)
+
     def _feature_switched(self, label: str, on: bool) -> None:
         self.config.features[label].enabled = on
         self._changed()
+        self._refresh_tile(label)
         if label == self.selected:
             self._update_selection()
 
@@ -455,7 +596,7 @@ class CensorConfigWindow(QWidget):
     def _set_name(self, label: str, name: Optional[str]) -> None:
         self.config.set_display_name(label, name)
         self._changed()
-        self.feature_tiles[label].update_from(self.config.features[label], self.config.display_name(label))
+        self._refresh_tile(label)
         if label == self.selected:
             self._rebuild_sidebar()
 
@@ -476,6 +617,13 @@ class CensorConfigWindow(QWidget):
                 tile.setToolTip(f"{style} is not installed (or not for this profile's backend).")
                 tile.description_label.setText('not installed')
                 tile.description_label.show()
+            if self.catalog.is_custom(style):  # its icon, or its first letter
+                picture = QLabel()
+                picture.setObjectName('styleIcon')
+                picture.setAttribute(Qt.WA_TransparentForMouseEvents)
+                picture.setPixmap(style_swatch(style, scale=tile.devicePixelRatioF() or 1.0,
+                                               icon=self.catalog.icon(style)))
+                tile.add_corner_widget(picture)
             tile.clicked.connect(lambda _=False, style=style: self._style_clicked(style))
             self.style_tiles[style] = tile
             self.style_flow.addWidget(tile)
@@ -501,6 +649,7 @@ class CensorConfigWindow(QWidget):
         feature = self.config.features.get(self.selected) if self.selected else None
         for label, tile in self.feature_tiles.items():
             tile.setChecked(label == self.selected)
+        self._refresh_tile(self.selected)  # e.g. its style changed
         if feature is not None and feature.style not in self.style_tiles:
             self._rebuild_style_tiles()
         for style, tile in self.style_tiles.items():
@@ -654,6 +803,8 @@ class CensorConfigWindow(QWidget):
         self._changed()
         if feature.style == 'bar' and label == self.selected:
             self._style_bar_tile('bar', self.style_tiles['bar'], feature)
+        if feature.style == 'bar':
+            self._refresh_tile(label)  # the bar's color
 
     def _set_border(self, label: str, values: dict) -> None:
         self.config.features[label].border = values

@@ -102,6 +102,35 @@ def test_sorting_is_enabled_first_then_by_shown_name():
     assert config.sorted_labels(hide_disabled=True) == ['b', 'c']
 
 
+def test_the_users_order():
+    config = new_config(['b', 'a', 'D', 'c'], enabled=['c', 'b'])
+    config.fix_order()
+    config.features['a'].enabled = True
+    assert config.sorted_labels() == ['b', 'c', 'a', 'D']  # switching on does not move it
+    config.move_label('a', before='b')
+    assert config.sorted_labels() == ['a', 'b', 'c', 'D']
+    config.move_label('b')
+    assert config.sorted_labels() == ['a', 'c', 'D', 'b']
+    assert config.sorted_labels(hide_disabled=True) == ['a', 'c', 'b']
+    config.sync_labels(['e', 'f'])
+    config.features['f'].enabled = True
+    assert config.sorted_labels()[-2:] == ['f', 'e']  # new ones at the end, sorted
+    config.sort_order('name')
+    assert config.sorted_labels() == ['a', 'b', 'c', 'D', 'e', 'f']
+
+
+def test_the_order_is_saved():
+    from gui.model.censor import GuiCensorConfig
+    config = new_config(['a', 'b'])
+    assert 'order' not in config.to_dict()
+    config.move_label('b', before='a')
+    data = config.to_dict()
+    assert data['order'] == ['b', 'a']
+    data['order'] += ['gone', 'b']
+    assert GuiCensorConfig.from_dict(data).order == ['b', 'a']  # unknown labels and repeats dropped
+    assert GuiCensorConfig.from_dict({**data, 'order': 'b'}).order == []
+
+
 def test_display_name_reset():
     config = new_config(['face'])
     config.set_display_name('face', '  Face  ')

@@ -45,6 +45,14 @@ class StyleCatalog:
     def is_available(self, style: str) -> bool:
         return style in self.styles
 
+    def icon(self, style: str) -> Optional[Path]:
+        """A custom style's icon file (icon.svg or icon.png in its folder), or None."""
+        name = custom_style_name(style)
+        if name is None:
+            return None
+        from gui.style_swatch import custom_icon
+        return custom_icon(self.styles_dir, name)
+
     def custom_options(self, style: str) -> CustomStyleOptions:
         if style not in self._custom:
             self._custom[style] = custom_style_options(self.styles_dir, custom_style_name(style))
