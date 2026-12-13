@@ -1224,3 +1224,15 @@ class TestDefaultCensorConfigReload:
 
         monkeypatch.setattr(helpers, "_default_censor_config_hash", None)
         assert not helpers.reload_default_censor_config_if_changed(force=True)
+
+    def test_a_config_the_models_cannot_provide_keeps_the_previous_one(self, config_file, monkeypatch):
+        from server import helpers
+
+        monkeypatch.setattr(helpers, "_image_pipeline", object())
+        monkeypatch.setattr(helpers, "censor_config_pipeline_errors",
+                            lambda config, pipeline: ["clip_to of 'face': no model produces label 'nonsense'"]
+                            if config.get("feature_overrides") else [])
+        config_file.write_text("features_to_censor: [face]\ndefault_censor_config:\n  censor_style: {type: blur}\n"
+                               "feature_overrides:\n  face: {clip_to: [nonsense]}\n")
+        assert not helpers.reload_default_censor_config_if_changed(force=True)
+        assert not helpers.get_default_censor_config().get("feature_overrides")

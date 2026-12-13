@@ -110,6 +110,7 @@ python main.py <mode> [arguments]
 | `init` | Create the data folders. | |
 | `validate` | Check which features work on this machine. | [validate](docs/modes/validate.md) |
 | `get labels` | Print the labels the profile's models produce (after an `ALL VALID LABELS:` line, one per line) and exit. | |
+| `get label_models` | The same as JSON: per label the model that produces it and whether it is a segmentation label (`{"BODY": {"model": "people", "segmentation": true}, ...}`), then exit. | |
 | `get profiles` | Print the available profiles (after an `ALL PROFILES:` line, one per line) and exit. | |
 | `get censor_styles` | Print the censor styles the profile's backend can use, as written in a censor config (after an `ALL CENSOR STYLES:` line, one per line; custom styles as `custom, <name>`) and exit. | [censor styles](docs/censor_config.md#censor-styles) |
 | `get censor_config` | Print the profile's `censor_config.yml` as is and exit. | |

@@ -17,8 +17,8 @@ from core.backend import cc
 
 from .input_devices.generic import InputDevice
 from .output_devices.generic import OutputDevice
-from ..config import (CONFIG, read_censor_config_from_file_w_hash, make_image_pipeline, config_file_hash,
-                      reload_config_if_changed)
+from ..config import (CONFIG, censor_config_pipeline_errors, read_censor_config_from_file_w_hash,
+                      make_image_pipeline, config_file_hash, reload_config_if_changed)
 
 # How often (seconds) the config files are checked for changes. Pressing 'r' reloads them immediately.
 CONFIG_CHECK_INTERVAL = 0.5
@@ -229,6 +229,12 @@ def live_censor_loop(stop_event: Event, input_device: InputDevice | Sources, out
 
     try:
         with make_image_pipeline(mode='p') as pipeline:
+            # a config the models cannot provide (e.g. clip_to a label no segmentation model makes) fails every
+            # frame: refuse it at the start, and keep the previous config when a changed one has this problem
+            errors = censor_config_pipeline_errors(censor_config, pipeline)
+            if errors:
+                raise RuntimeError(f"The censor config {censor_config_path or ''} cannot be used with this "
+                                   f"profile's models: {'; '.join(errors)}")
             while not stop_event.is_set():
                 try:
                     # check user input
@@ -248,7 +254,13 @@ def live_censor_loop(stop_event: Event, input_device: InputDevice | Sources, out
                             path=censor_config_path,
                             prev_hash=None if force_reload or config_changed else censor_config_hash)
                         if was_read:
-                            censor_config = new_config
+                            errors = censor_config_pipeline_errors(new_config, pipeline)
+                            if errors:
+                                logger.error(f"Keeping the previous censor config: the changed one cannot be "
+                                             f"used with this profile's models: {'; '.join(errors)}")
+                                was_read = False
+                            else:
+                                censor_config = new_config
                         if was_read or config_changed:
                             for state in states.values():
                                 state.force_submit = True

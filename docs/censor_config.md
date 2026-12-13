@@ -32,7 +32,7 @@ feature_overrides:
 ## Labels
 
 `features_to_censor` lists the labels to censor. These are the labels the models in
-[pipeline.yml](pipeline_config.md) produce. `python main.py get labels -p <profile>` prints them, one per line after an `ALL VALID LABELS:` line. A model only runs when the censor config needs one of its labels.
+[pipeline.yml](pipeline_config.md) produce. `python main.py get labels -p <profile>` prints them, one per line after an `ALL VALID LABELS:` line. `get label_models` prints them as JSON, with whether each is a segmentation label (only those can be a `clip_to` target or use shape `mask`). A model only runs when the censor config needs one of its labels.
 
 **Nevermore** (the default model):
 

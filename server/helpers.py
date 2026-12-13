@@ -24,6 +24,7 @@ from core.config_utils import collect_warnings, did_you_mean
 from loguru import logger
 
 from app.config import (COMFY_KEYS, CensorConfigError, CustomStyleBuildError, censor_config_file_hash,
+                        censor_config_pipeline_errors, pipeline_errors as config_pipeline_errors,
                         check_client_censor_config, current_profile, make_image_pipeline, read_censor_config_from_file,
                         read_censor_config_from_file_w_hash, refresh_custom_styles, resolve_stickers_dir,
                         uses_custom_styles)
@@ -187,36 +188,12 @@ class ConfigCheck:
 
 
 def pipeline_errors(parsed, warnings: list[str], pipeline=None) -> list[str]:
-    """
-    Checks a parsed censor config against the models of a pipeline (the server's one by default): unknown labels
-    are warnings; clip_to targets that no model produces, and shape MASK or clip_to on a detect model, are errors.
-    """
+    """app.config.pipeline_errors, with the server's pipeline by default."""
     if pipeline is None:
         pipeline = _image_pipeline
     if pipeline is None:
         return []
-    labels = dict(pipeline.labels)
-    graph = pipeline.graph
-
-    def is_segmentation(label: str) -> bool:
-        return bool(graph.stage(labels[label]).polygons)
-
-    errors = []
-    for label, box in parsed.features_to_censor.items():
-        if label not in labels:
-            warnings.append(f"No model produces label '{label}'{did_you_mean(label, labels)}; it is never censored.")
-            continue
-        if box.shape == Shape.MASK and not is_segmentation(label):
-            errors.append(f"shape MASK for '{label}' needs a segmentation model, but '{labels[label]}' is a "
-                          f"detect model.")
-        for target in box.clip_to:
-            if target not in labels:
-                errors.append(f"clip_to of '{label}': no model produces label '{target}'"
-                              f"{did_you_mean(target, labels)}.")
-            elif not is_segmentation(target):
-                errors.append(f"clip_to of '{label}': '{target}' comes from detect model '{labels[target]}'; "
-                              f"clip_to needs a segmentation model.")
-    return errors
+    return config_pipeline_errors(parsed, warnings, pipeline)
 
 
 def inspect_censor_config(config: Any) -> ConfigCheck:
@@ -373,10 +350,16 @@ def reload_default_censor_config_if_changed(force: bool = False) -> bool:
         logger.debug(f"Could not check the censor config for changes: {e}")
         return False
     _default_censor_config_hash = new_hash
-    if was_read:
-        _default_censor_config = config
-        logger.info("The censor config changed: requests without their own config use the new one.")
-    return was_read
+    if not was_read:
+        return False
+    errors = censor_config_pipeline_errors(config, _image_pipeline) if _image_pipeline is not None else []
+    if errors:  # it would fail every request: keep the previous one until the file changes again
+        logger.error(f"Keeping the previous censor config: the changed one cannot be used with this profile's "
+                     f"models: {'; '.join(errors)}")
+        return False
+    _default_censor_config = config
+    logger.info("The censor config changed: requests without their own config use the new one.")
+    return True
 
 
 def _current_default_censor_config() -> dict | None:

@@ -479,6 +479,53 @@ def read_censor_config_from_file_w_hash(path: Path = None, prev_hash: str = None
         return False, None, hash_path
 
 
+def pipeline_errors(parsed, warnings: list[str], pipeline) -> list[str]:
+    """
+    Checks a parsed censor config against the models of a pipeline: unknown labels are warnings; clip_to targets
+    that no model produces, and shape MASK or clip_to on a detect model, are errors.
+    """
+    from core.censor_config import Shape
+    from core.config_utils import did_you_mean
+    labels = dict(pipeline.labels)
+    graph = pipeline.graph
+
+    def is_segmentation(label: str) -> bool:
+        return bool(graph.stage(labels[label]).polygons)
+
+    errors = []
+    for label, box in parsed.features_to_censor.items():
+        if label not in labels:
+            warnings.append(f"No model produces label '{label}'{did_you_mean(label, labels)}; it is never censored.")
+            continue
+        if box.shape == Shape.MASK and not is_segmentation(label):
+            errors.append(f"shape MASK for '{label}' needs a segmentation model, but '{labels[label]}' is a "
+                          f"detect model.")
+        for target in box.clip_to:
+            if target not in labels:
+                errors.append(f"clip_to of '{label}': no model produces label '{target}'"
+                              f"{did_you_mean(target, labels)}.")
+            elif not is_segmentation(target):
+                errors.append(f"clip_to of '{label}': '{target}' comes from detect model '{labels[target]}'; "
+                              f"clip_to needs a segmentation model.")
+    return errors
+
+
+def censor_config_pipeline_errors(config: dict, pipeline) -> list[str]:
+    """
+    The errors that make a censor config (as read_censor_config_from_file returns it) unusable with a pipeline: an
+    invalid structure, or labels the models cannot provide (see pipeline_errors). A config with errors fails every
+    image, so a mode that rereads its config keeps the previous one instead.
+    """
+    from core.censor_config import censor_config_from_dict
+    from core.config_utils import collect_warnings
+    with collect_warnings():  # warnings were already logged when the file was read
+        try:
+            parsed = censor_config_from_dict(config, load_custom_styles=False)
+        except Exception as e:
+            return [f"Invalid censor config: {e}"]
+    return pipeline_errors(parsed, [], pipeline)
+
+
 _CONFIG_KEYS = ('video_censor_fps', 'comfy_host', 'comfy_port', 'comfy_workflow')
 _OPTIONAL_CONFIG_KEYS = ('server_file_retention_hours', 'server_video_job_grace_seconds',
                          'server_max_video_download_mb', 'overlay_auto_programs')

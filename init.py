@@ -10,7 +10,8 @@ def init_dirs(input_path: Path = None, output_path: Path = None):
     if output_path is None:
         output_path = uncensored_path
 
-    input_path.mkdir(parents=True, exist_ok=True)
+    if not input_path.is_file():  # a single input file is fine as it is
+        input_path.mkdir(parents=True, exist_ok=True)
     output_path.mkdir(parents=True, exist_ok=True)
 
     stickers_root_path.mkdir(parents=True, exist_ok=True)

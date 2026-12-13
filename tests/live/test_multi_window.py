@@ -136,6 +136,7 @@ def fake_censoring(monkeypatch):
     monkeypatch.setattr(quick, 'make_image_pipeline', lambda mode: FakePipeline())
     monkeypatch.setattr(quick, 'read_censor_config_from_file_w_hash', lambda *a, **kw: (True, object(), 'h'))
     monkeypatch.setattr(quick, 'config_file_hash', lambda: 'h')
+    monkeypatch.setattr(quick, 'censor_config_pipeline_errors', lambda config, pipeline: [])
     monkeypatch.setattr(quick, 'reload_config_if_changed', lambda h: (False, 'h'))
     monkeypatch.setattr(CONFIG.live, 'frames_in_flight', 2)
     monkeypatch.setattr(CONFIG.live, 'show_fps', False)
@@ -246,3 +247,34 @@ class TestProgramWindowWatcher:
         by_class, found_by_class = self.watcher(how='class-existing')
         self.check(by_class, [other], monkeypatch)
         assert found_by_pid == [] and found_by_class == [7]
+
+
+class TestUnusableCensorConfig:
+    """A censor config the models cannot provide (e.g. clip_to a label no segmentation model makes)."""
+
+    def test_is_refused_at_the_start(self, fake_censoring, monkeypatch):
+        monkeypatch.setattr(quick, 'censor_config_pipeline_errors', lambda config, pipeline: ['clip_to of x'])
+        with pytest.raises(RuntimeError, match='clip_to of x'):
+            quick.live_censor_loop(threading.Event(), CountingDevice(0), RecordingOutput(), None)
+
+    def test_a_changed_one_keeps_the_previous_config(self, fake_censoring, monkeypatch):
+        good, bad = {'name': 'good'}, {'name': 'bad'}
+        reads = iter([(True, good, 'h1')])
+        monkeypatch.setattr(quick, 'read_censor_config_from_file_w_hash',
+                            lambda *a, **kw: next(reads, (True, bad, 'h2')))
+        checked = []
+
+        def errors(config, pipeline):
+            checked.append(config['name'])
+            return ['clip_to of x'] if config is bad else []
+
+        monkeypatch.setattr(quick, 'censor_config_pipeline_errors', errors)
+        monkeypatch.setattr(quick, 'CONFIG_CHECK_INTERVAL', 0.0)
+        configs = []
+        original_submit = FakePipeline.submit
+        monkeypatch.setattr(FakePipeline, 'submit',
+                            lambda self, job: (configs.append(job.config['name']), original_submit(self, job))[1])
+        output = RecordingOutput()
+        run_loop(CountingDevice(0), output, until=lambda: 'bad' in checked and len(output.frames) > 5)
+        assert 'bad' in checked
+        assert configs and set(configs) == {'good'}

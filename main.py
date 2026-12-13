@@ -228,7 +228,7 @@ def select_profile() -> str:
         sys.exit(130)
 
 
-GET_TARGETS = ('labels', 'profiles', 'censor_styles', 'censor_config', 'config', 'pipeline')
+GET_TARGETS = ('labels', 'label_models', 'profiles', 'censor_styles', 'censor_config', 'config', 'pipeline')
 GET_FILE_TARGETS = ('censor_config', 'config', 'pipeline')
 
 
@@ -264,9 +264,11 @@ def print_censor_styles(profile: str | None, censor_config_file: str | None, pip
               f"python, style.cpp for cpp): {'; '.join(unusable)}", file=sys.stderr, flush=True)
 
 
-def print_labels():
+def print_labels(as_json: bool = False):
     """Print every label the profile's models can produce (the labels usable in censor_config.yml), one per line
-    after a header line."""
+    after a header line. as_json (get label_models): one JSON object instead, label -> {"model": the model that
+    produces it, "segmentation": whether it has outlines, so it can be a clip_to target or use shape mask}."""
+    import json
     import os
     from app.config import make_image_pipeline
 
@@ -280,6 +282,11 @@ def print_labels():
         sys.stdout.flush()
         os.dup2(stdout_fd, 1)
         os.close(stdout_fd)
+    if as_json:
+        labels = pipeline.labels
+        print(json.dumps({label: {'model': model, 'segmentation': bool(pipeline.graph.stage(model).polygons)}
+                          for label, model in sorted(labels.items())}), flush=True)
+        return
     print('ALL VALID LABELS:')
     print('\n'.join(sorted(pipeline.labels)), flush=True)
 
@@ -295,7 +302,8 @@ def get_mode_overview():
         "'init': create the data folders. "
         "'validate': check which modes work on this machine. "
         "'get': print something and exit: 'get labels' (the labels of the profile's models, usable in the censor "
-        "config), 'get profiles' (the available profiles), 'get censor_styles' (the censor styles the profile's "
+        "config), 'get label_models' (the same as JSON, with the model of each label and whether it is a "
+        "segmentation label), 'get profiles' (the available profiles), 'get censor_styles' (the censor styles the profile's "
         "backend can use, custom ones as 'custom, <name>'), or 'get censor_config', 'get config' or 'get pipeline' "
         "(the contents of the profile's censor_config.yml, config.yml or pipeline.yml)."
     )
@@ -448,7 +456,7 @@ def main():
     setup_logging(args.debug)
 
     if args.mode == 'get':
-        print_labels()
+        print_labels(as_json=args.target == 'label_models')
         return
 
     input_path = Path(args.input)
