@@ -9,8 +9,8 @@ from typing import Callable, Optional
 
 from PySide6.QtCore import QEvent, QMimeData, QPoint, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QDrag, QKeySequence, QShortcut
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFrame, QHBoxLayout, QInputDialog, QLabel, QMenu,
-                               QPushButton, QScrollArea, QVBoxLayout, QWidget, QWidgetAction)
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QFrame, QHBoxLayout, QInputDialog, QLabel,
+                               QMenu, QMessageBox, QPushButton, QScrollArea, QVBoxLayout, QWidget, QWidgetAction)
 
 from gui import theme
 from gui.flow_layout import FlowLayout
@@ -27,6 +27,7 @@ FEATURE_TILE = QSize(200, 72)
 STYLE_TILE = QSize(132, 58)
 EXTRA_TILE = QSize(200, 72)
 TILE_MAX_SCALE = 1.7  # tiles grow up to this when there is room for all of them
+FEATURE_MAX_TALL = 1.65  # feature tiles first get up to this much taller (200x72 to about 200x120, 5:3)
 SIDEBAR_WIDTH = (320, 460)  # min and max; about 30% of the window in between
 COPY_PART_TITLES = {'style': 'Censor style', 'border': 'Border', 'overlay': 'Overlay', 'inverse': 'Inverse',
                     'advanced': 'Shape and advanced settings'}
@@ -73,6 +74,7 @@ class FeatureTile(SwitchTile):
     renameRequested = Signal()
     resetNameRequested = Signal()
     moveRequested = Signal(str)  # 'start' or 'end'
+    backgroundRequested = Signal(str)  # 'edit' (or choose one) or 'remove'
 
     def __init__(self, label: str):
         super().__init__(label, FEATURE_TILE)
@@ -87,6 +89,33 @@ class FeatureTile(SwitchTile):
         self.bottom.insertSpacing(1, 6)
         self.bottom.insertWidget(2, self.style_name)
         self._press: Optional[QPoint] = None
+        self._background_image = None
+        self._background: Optional[dict] = None
+
+    def set_background(self, image, background: Optional[dict]) -> None:
+        """A picture behind the tile's title, style and switch (gui.tile_background); None: none."""
+        self._background_image = image if background else None
+        self._background = background if image is not None else None
+        # the muted grey is hard to read on a picture
+        self.style_name.setStyleSheet('color: rgba(255, 255, 255, 0.85);' if self._background else '')
+        self.update()
+
+    def has_background(self) -> bool:
+        return self._background is not None
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        super().paintEvent(event)  # the tile itself; its labels and switch are painted after this
+        if self._background is None:
+            return
+        from PySide6.QtCore import QRectF
+        from PySide6.QtGui import QPainter
+        from gui.tile_background import TILE_RADIUS, paint
+        inset = 2 if self.isChecked() else 1  # inside the border, so the selection stays visible
+        rect = QRectF(self.rect()).adjusted(inset, inset, -inset, -inset)
+        painter = QPainter(self)
+        paint(painter, rect, self._background_image, self._background, dimmed=self.property('off') is True,
+              radius=TILE_RADIUS - inset)
+        painter.end()
 
     def update_from(self, feature: FeatureSettings, shown_name: str, icon=None) -> None:
         """icon: the style's icon file, for a custom style (StyleCatalog.icon)."""
@@ -105,6 +134,12 @@ class FeatureTile(SwitchTile):
         menu.addAction('Rename…', self.renameRequested.emit)
         if self.title() != self.label:
             menu.addAction('Show the label again', self.resetNameRequested.emit)
+        menu.addSeparator()
+        if self.has_background():
+            menu.addAction('Edit background…', lambda: self.backgroundRequested.emit('edit'))
+            menu.addAction('Remove background', lambda: self.backgroundRequested.emit('remove'))
+        else:
+            menu.addAction('Upload background…', lambda: self.backgroundRequested.emit('edit'))
         menu.addSeparator()
         menu.addAction('Move to start', lambda: self.moveRequested.emit('start'))
         menu.addAction('Move to end', lambda: self.moveRequested.emit('end'))
@@ -383,8 +418,9 @@ class CensorConfigWindow(QWidget):
 
     def _fit_tiles(self) -> None:
         """
-        Make the tiles as large as possible (up to TILE_MAX_SCALE) while all of them fit in the visible height; as
-        many columns as fit the width. When they do not fit at their smallest size, the page scrolls.
+        Use the visible height: first the feature tiles get taller (up to FEATURE_MAX_TALL, roomier for a background
+        picture), then all tiles larger (up to TILE_MAX_SCALE), as long as all of them fit; as many columns as fit
+        the width. When they do not fit at their smallest size, the page scrolls.
         """
         flows = (self.feature_flow, self.style_flow, self.extras_flow)
         viewport = self.main_scroll.viewport()
@@ -399,24 +435,31 @@ class CensorConfigWindow(QWidget):
         fixed = self.page_layout.heightForWidth(viewport.width()) - sum(
             flow.grid_height(inner, flow.scale or 1.0) for flow in flows)
 
-        def fits(scale: float) -> bool:
-            return fixed + sum(flow.grid_height(inner, scale) for flow in flows) <= viewport.height()
+        def fits(scale: float, tall: float) -> bool:
+            heights = (flow.grid_height(inner, scale, tall if flow is self.feature_flow else 1.0) for flow in flows)
+            return fixed + sum(heights) <= viewport.height()
 
-        if fits(TILE_MAX_SCALE):
-            scale = TILE_MAX_SCALE
-        elif not fits(1.0):
-            scale = 1.0
-        else:
-            low, high = 1.0, TILE_MAX_SCALE
+        def largest(low: float, high: float, ok) -> float:
+            """The largest value in low..high for which ok(value) (ok(low) is true)."""
+            if ok(high):
+                return high
             for _ in range(12):
                 middle = (low + high) / 2
-                low, high = (middle, high) if fits(middle) else (low, middle)
-            scale = low
-        if all(flow.scale is not None and abs(flow.scale - scale) < 0.005 for flow in flows):
+                low, high = (middle, high) if ok(middle) else (low, middle)
+            return low
+
+        if not fits(1.0, 1.0):
+            scale, tall = 1.0, 1.0
+        else:
+            tall = largest(1.0, FEATURE_MAX_TALL, lambda t: fits(1.0, t))
+            scale = largest(1.0, TILE_MAX_SCALE, lambda s: fits(s, tall)) if tall == FEATURE_MAX_TALL else 1.0
+        if all(flow.scale is not None and abs(flow.scale - scale) < 0.005 for flow in flows) and \
+                abs(self.feature_flow.height_factor - tall) < 0.005:
             return
         for flow in flows:
             flow.scale = scale
             flow.invalidate()
+        self.feature_flow.height_factor = tall
         self.page_layout.invalidate()
         self.main_scroll.widget().updateGeometry()
 
@@ -547,6 +590,7 @@ class CensorConfigWindow(QWidget):
                 tile.renameRequested.connect(lambda label=label: self._rename(label))
                 tile.resetNameRequested.connect(lambda label=label: self._set_name(label, None))
                 tile.moveRequested.connect(lambda where, label=label: self._move_to(label, where))
+                tile.backgroundRequested.connect(lambda what, label=label: self._background(label, what))
                 self.feature_tiles[label] = tile
             self._refresh_tile(label)
             self.feature_flow.addWidget(tile)
@@ -568,6 +612,46 @@ class CensorConfigWindow(QWidget):
             feature = self.config.features[label]
             icon = self.catalog.icon(feature.style) if self.catalog is not None else None
             tile.update_from(feature, self.config.display_name(label), icon)
+            from gui.model import backgrounds
+            from gui.tile_background import load_image
+            image = load_image(backgrounds.image_path(self.session.profile, feature.background))
+            tile.set_background(image, feature.background)
+
+    def _background(self, label: str, what: str) -> None:
+        """Upload, edit or remove a feature tile's background picture."""
+        from gui.model import backgrounds
+        from gui.tile_background import BackgroundDialog, choose_image
+        feature = self.config.features[label]
+        profile = self.session.profile
+        if what == 'remove':
+            feature.background = None
+        else:
+            current = backgrounds.image_path(profile, feature.background)
+            image_file = current or choose_image(self)
+            if image_file is None:
+                return
+
+            def make_tile() -> FeatureTile:
+                tile = FeatureTile(label)
+                icon = self.catalog.icon(feature.style) if self.catalog is not None else None
+                tile.update_from(feature, self.config.display_name(label), icon)
+                return tile
+            dialog = BackgroundDialog(make_tile, self.feature_tiles[label].size(), image_file,
+                                      feature.background if current else None, feature.enabled, self)
+            if dialog.exec() != QDialog.Accepted:
+                return
+            chosen = dialog.result_background()
+            try:
+                stored = backgrounds.store(profile, label, dialog.image_file) \
+                    if dialog.image_file != current else current.name
+            except (OSError, ValueError) as e:
+                QMessageBox.warning(self, 'Tile background', f"Could not keep the picture: {e}")
+                return
+            feature.background = {**chosen, 'file': stored}
+        self._changed()
+        self.session.save_now()  # before the pictures no feature uses are deleted
+        backgrounds.remove_unused(profile, (f.background for f in self.config.features.values()))
+        self._refresh_tile(label)
 
     def _feature_switched(self, label: str, on: bool) -> None:
         self.config.features[label].enabled = on

@@ -3,7 +3,8 @@ A layout that places widgets in rows and wraps to the next row when a row is ful
 
 With item_size it is a grid of equal tiles. With a scale (set by the window, see CensorConfigWindow._fit_tiles),
 the tiles are item_size times scale: as many columns as fit (no more than there are tiles), stretched a little to
-fill the row. Without one, the tiles share the row (no more columns than tiles), up to max_scale times as wide,
+fill the row; height_factor makes them taller still (only taller, e.g. when the window has height to spare).
+Without one, the tiles share the row (no more columns than tiles), up to max_scale times as wide,
 their height growing along up to max_height_scale.
 """
 from __future__ import annotations
@@ -24,6 +25,7 @@ class FlowLayout(QLayout):
         self.max_scale = max_scale
         self.max_height_scale = max_height_scale
         self.scale: Optional[float] = None
+        self.height_factor = 1.0  # with a scale: the tiles' height is item_size's times scale times this
         self.setContentsMargins(0, 0, 0, 0)
 
     def addItem(self, item: QLayoutItem) -> None:  # noqa: N802 (Qt names)
@@ -73,26 +75,28 @@ class FlowLayout(QLayout):
     def visible_count(self) -> int:
         return sum(1 for item in self._items if item.widget() is None or not item.widget().isHidden())
 
-    def grid_item_size(self, width: int, scale: Optional[float] = None) -> tuple[QSize, int]:
+    def grid_item_size(self, width: int, scale: Optional[float] = None,
+                       height_factor: Optional[float] = None) -> tuple[QSize, int]:
         """The size of each tile in grid mode and the number of columns, for a width of the layout."""
         base, spacing = self.item_size, self._spacing
         scale = self.scale if scale is None else scale
+        height_factor = self.height_factor if height_factor is None else height_factor
         smallest = int(base.width() * (scale or 1.0))
         columns = max(1, min((width + spacing) // (smallest + spacing), max(self.visible_count(), 1)))
         item_width = (width - (columns - 1) * spacing) // columns
         if scale:
             item_width = max(smallest, min(item_width, int(smallest * self.FILL_STRETCH)))
-            return QSize(item_width, int(base.height() * scale)), columns
+            return QSize(item_width, int(base.height() * scale * height_factor)), columns
         item_width = max(base.width(), min(item_width, int(base.width() * self.max_scale)))
         grow = item_width / base.width()
         return QSize(item_width, int(base.height() * min(grow, self.max_height_scale))), columns
 
-    def grid_height(self, width: int, scale: float) -> int:
+    def grid_height(self, width: int, scale: float, height_factor: Optional[float] = None) -> int:
         """The height the grid needs for a width at a scale (to find the scale at which everything fits)."""
         count = self.visible_count()
         if count == 0:
             return 0
-        size, columns = self.grid_item_size(width, scale)
+        size, columns = self.grid_item_size(width, scale, height_factor)
         rows = -(-count // columns)
         return rows * size.height() + (rows - 1) * self._spacing
 

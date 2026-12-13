@@ -44,10 +44,17 @@ What is censored and how. Changes are saved right away; a running live, webcam, 
 half a second, without a restart.
 
 - **Features**: a tile for every label the profile's models produce, with its censor style (a small picture and its
-  name). The switch turns censoring of that label on or off; switched-off tiles are grey.
+  name). When the window has room, the feature tiles get taller first (roomier for a background picture), then all
+  tiles larger. The switch turns censoring of that label on or off; switched-off tiles are grey.
   - Click a tile to select it: its censor style is shown below, its settings in the sidebar.
   - Right-click a tile to give it another name (only shown in the GUI), show the label again, or move it to the
     start or end.
+  - Right-click › **Upload background…** puts a picture behind a tile, to find it at a glance. In the editor you see
+    the tile as it will look (its name, style and switch) with the rest of the picture faded around it: drag the
+    picture to move it, scroll or use **Zoom** to zoom, turn it with **Rotation** or the 90° buttons, and set its
+    **Opacity** and **Darken** (a dark fade behind the text, so it stays readable). The picture always covers the
+    whole tile. It is copied to `configs/_gui/<profile>/backgrounds/` (Duplicate copies it too) and deleted when
+    no tile uses it any more. **Edit background…** and **Remove background** are in the same menu.
   - Drag a tile to put it somewhere else. The tiles keep their place, also when switched on or off; features that
     are new (from a model added later) come last. **Sort** arranges them once: switched on first then by name, or
     only by name. **Hide disabled** hides the switched-off ones.

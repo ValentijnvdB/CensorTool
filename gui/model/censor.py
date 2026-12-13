@@ -88,6 +88,7 @@ class FeatureSettings:
     overlay_settings: dict[str, dict[str, Any]] = field(default_factory=_default_overlay_settings)
     inverse: bool = False
     advanced: dict[str, Any] = field(default_factory=lambda: copy.deepcopy(ADVANCED_DEFAULTS))
+    background: Optional[dict[str, Any]] = None  # the tile's background image (gui.model.backgrounds); GUI only
 
     def current_style_settings(self) -> dict[str, Any]:
         return self.style_settings[self.style]
@@ -297,8 +298,9 @@ class GuiCensorConfig:
     def to_dict(self) -> dict[str, Any]:
         def feature(f: FeatureSettings) -> dict[str, Any]:
             d = copy.deepcopy(f.__dict__)
-            if d['display_name'] is None:
-                del d['display_name']
+            for key in ('display_name', 'background'):
+                if d[key] is None:
+                    del d[key]
             return d
         data = {'version': FORMAT_VERSION,
                 'features': {label: feature(f) for label, f in self.features.items()},
@@ -386,6 +388,11 @@ def _feature_from_dict(label: str, d: Any) -> FeatureSettings:
         inverse=_take(d, 'inverse', False, _is_bool, where),
         advanced=_known(base.advanced, _take(d, 'advanced', {}, lambda v: isinstance(v, dict), where)),
     )
+    if d.get('background') is not None:
+        from . import backgrounds
+        f.background = backgrounds.clean(d['background'])
+        if f.background is None:
+            logger.warning(f"gui_censor.yml: {where}.background is not valid, ignored.")
     if f.style not in f.style_settings:  # keep the invariant
         f.style_settings[f.style] = builtin_defaults(f.style)
     return f

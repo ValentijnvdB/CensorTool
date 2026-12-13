@@ -563,3 +563,100 @@ def test_overlay_windows_chosen_before_the_start(app, profile, monkeypatch):
     window._mode_finished(0, True)
     window.running_mode = None
     window.close()
+
+
+# ---------------------------------------------------------------- tile backgrounds
+
+def _picture(path, color='#3060c0', size=(400, 200)):
+    from PySide6.QtGui import QColor, QImage
+    image = QImage(*size, QImage.Format_RGB32)
+    image.fill(QColor(color))
+    image.save(str(path))
+    return path
+
+
+def test_background_editor(app, tmp_path):
+    from PySide6.QtCore import QSize
+    from gui.censor_window import FeatureTile
+    from gui.model.censor import FeatureSettings
+    from gui.tile_background import BackgroundDialog
+    tile_size = QSize(200, 72)
+
+    def make_tile():
+        tile = FeatureTile('face')
+        tile.update_from(FeatureSettings(enabled=True), 'Face')
+        return tile
+    dialog = BackgroundDialog(make_tile, tile_size, _picture(tmp_path / 'blue.png'), None)
+    assert dialog.tile.has_background() and dialog.tile.property('off') is False
+    assert (dialog.opacity.value(), dialog.darken.value()) == (65, 50)  # the defaults for a new picture
+    dialog.zoom.setValue(200)
+    dialog.rotation.setValue(30)
+    dialog.opacity.setValue(60)
+    dialog.darken.setValue(20)
+    dialog.canvas.zoomed.emit(1.1)
+    dialog.canvas.moved.emit(20, -5)  # dragged right and up: the picture moves with the mouse
+    result = dialog.result_background()
+    assert result['file'] == 'blue.png'
+    assert result['zoom'] == pytest.approx(2.2) and result['rotation'] == 30
+    assert result['opacity'] == pytest.approx(0.6) and result['darken'] == pytest.approx(0.2)
+    assert result['focus_x'] != 0 and result['focus_y'] != 0
+    dialog._move(5000, 0)  # far out: moved back so the picture still covers the tile
+    assert -0.5 < dialog.result_background()['focus_x'] < 0
+    dialog._turn(-90)
+    assert dialog.rotation.value() == -60
+    dialog.off_check.setChecked(True)
+    assert dialog.tile.property('off') is True
+    dialog._reset()
+    assert {k: dialog.result_background()[k] for k in ('focus_x', 'focus_y', 'zoom', 'rotation')} == \
+        {'focus_x': 0.0, 'focus_y': 0.0, 'zoom': 1.0, 'rotation': 0.0}
+    dialog.close()
+
+
+def test_feature_tile_background_upload_edit_remove(censor_window, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QDialog
+    from gui import tile_background
+    from gui.model import backgrounds, censor
+    w = censor_window
+    picture = _picture(tmp_path / 'sky.png')
+    monkeypatch.setattr(tile_background, 'choose_image', lambda parent, start=None: picture)
+
+    def accept(dialog):
+        dialog.darken.setValue(30)
+        return QDialog.Accepted
+    monkeypatch.setattr(tile_background.BackgroundDialog, 'exec', accept)
+
+    w.feature_tiles['face'].backgroundRequested.emit('edit')
+    background = w.config.features['face'].background
+    assert background['file'].startswith('face-') and background['darken'] == pytest.approx(0.3)
+    assert w.feature_tiles['face'].has_background()
+    assert censor.load(w.session.profile).features['face'].background == background  # saved
+    stored = backgrounds.image_path(w.session.profile, background)
+    assert stored.is_file() and stored.read_bytes() == picture.read_bytes()
+
+    monkeypatch.setattr(tile_background, 'choose_image', lambda parent, start=None: pytest.fail('asked again'))
+    w.feature_tiles['face'].backgroundRequested.emit('edit')  # editing keeps the picture
+    assert w.config.features['face'].background['file'] == background['file']
+
+    monkeypatch.setattr(tile_background.BackgroundDialog, 'exec', lambda dialog: QDialog.Rejected)
+    w.feature_tiles['eyes'].backgroundRequested.emit('edit')  # cancelled: nothing changes
+    assert w.config.features['eyes'].background is None
+
+    w.feature_tiles['face'].backgroundRequested.emit('remove')
+    assert w.config.features['face'].background is None and not w.feature_tiles['face'].has_background()
+    assert not stored.exists()  # no feature uses it any more
+
+
+def test_feature_tiles_get_taller_when_there_is_room(censor_window):
+    from gui.censor_window import FEATURE_MAX_TALL, FEATURE_TILE
+    w = censor_window
+    w.show()
+    w.resize(1100, 560)
+    wait_until(lambda: w.feature_flow.scale is not None)
+    short = w.feature_tiles['face'].height()
+    w.resize(1100, 1000)  # 4 features: room to spare
+    wait_until(lambda: w.feature_flow.height_factor == FEATURE_MAX_TALL)
+    wait_until(lambda: w.feature_tiles['face'].height() > short)
+    tile, style = w.feature_tiles['face'], next(iter(w.style_tiles.values()))
+    assert tile.height() / tile.width() > FEATURE_TILE.height() / FEATURE_TILE.width() * 1.3  # another shape
+    assert style.height() < tile.height() * 0.7  # the style tiles stay low
+

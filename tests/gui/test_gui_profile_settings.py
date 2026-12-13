@@ -150,11 +150,14 @@ def test_presets():
 def test_duplicate_profile(instance):
     paths.gui_censor_file('nudity').parent.mkdir(parents=True)
     paths.gui_censor_file('nudity').write_text('features: {}\n')
+    (paths.profile_dir('nudity') / 'backgrounds').mkdir()
+    (paths.profile_dir('nudity') / 'backgrounds' / 'face-1.png').write_bytes(b'png')
     assert ps.check_new_profile_name('Nudity')  # exists (case-insensitive)
     assert ps.check_new_profile_name('_x') and ps.check_new_profile_name('a/b') and ps.check_new_profile_name(' ')
     assert ps.duplicate_profile('nudity', ' mine ') == 'mine'
     assert (constants.profiles_path / 'mine' / 'pipeline.yml').is_file()
     assert paths.gui_censor_file('mine').read_text() == 'features: {}\n'
+    assert (paths.profile_dir('mine') / 'backgrounds' / 'face-1.png').read_bytes() == b'png'  # tile pictures
     with pytest.raises(ValueError):
         ps.duplicate_profile('nudity', 'mine')
 

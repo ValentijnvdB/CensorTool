@@ -586,6 +586,9 @@ def duplicate_profile(source: str, name: str) -> str:
         target = paths.gui_censor_file(name)
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(gui_censor, target)
+        from . import backgrounds  # the tiles' background images
+        if backgrounds.folder(source).is_dir():
+            shutil.copytree(backgrounds.folder(source), backgrounds.folder(name))
     return name
 
 
