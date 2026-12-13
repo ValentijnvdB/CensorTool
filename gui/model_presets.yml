@@ -1,0 +1,58 @@
+# Recommended pipeline.yml settings per model, used by the GUI's profile settings.
+#
+# When a model file is chosen (a new model, or another file for a model), the GUI fills in the settings of the first
+# preset that matches it. Settings that are already in pipeline.yml are kept, except for a new model.
+# 'match' holds glob patterns (case-insensitive), compared with the file name and with the whole path.
+# A model that matches nothing gets the 'default' settings.
+#
+# All settings are described in docs/pipeline_config.md.
+
+presets:
+  - title: Nevermore
+    match: ['det_v11_*', '*/nevermore/*']
+    settings:
+      resize: letterbox          # fixed input size (640x640, or 1024x1024 for huge)
+      agnostic_nms: true
+      nms_iou: 0.75
+      max_det: 0
+      min_confidence: 0.15
+
+  - title: NudeNet
+    match: ['*/nudenet/*', '320n.onnx', '640m.onnx']
+    settings:
+      resize: rect               # dynamic input size
+      imgsz: 640
+      agnostic_nms: true
+      nms_iou: 0.75
+      max_det: 0
+      min_confidence: 0.05
+
+  - title: YOLO segmentation (body outlines)
+    match: ['yolo*-seg*.onnx']
+    settings:
+      resize: stretch
+      classes: [person]
+      labels: {person: BODY}
+      min_confidence: 0.25
+
+  - title: License plates
+    match: ['license-plate*', '*/license_plates/*']
+    settings:
+      resize: rect
+      imgsz: 640
+      labels: {License_Plate: license_plate}
+      min_confidence: 0.2
+
+  - title: Faces
+    match: ['*face*.onnx', '*/faces/*']
+    settings:
+      resize: letterbox
+      min_confidence: 0.2
+
+default:
+  resize: letterbox
+  min_confidence: 0.25
+
+# Eye bars (landmarks in pipeline.yml), when they are added.
+landmarks:
+  min_face_score: 0.15

@@ -5,12 +5,14 @@ from typing import Optional
 
 from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QCloseEvent, QKeySequence, QShortcut
-from PySide6.QtWidgets import (QButtonGroup, QComboBox, QFrame, QHBoxLayout, QLabel, QMainWindow, QMessageBox,
+from PySide6.QtWidgets import (QButtonGroup, QComboBox, QFrame, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
+                               QMainWindow, QMessageBox,
                                QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout,
                                QWidget)
 
+import constants
 from app.config import list_profiles
-from gui.model import modes, state as gui_state
+from gui.model import modes, profile_settings, state as gui_state
 from gui.model.modes import MODES
 from gui.runner import CommandRunner
 from gui.session import ProfileSession, open_session
@@ -119,9 +121,18 @@ class MainWindow(QMainWindow):
         self.profile_combo.currentTextChanged.connect(self._open_profile)
         row.addWidget(self.profile_combo)
         self.profile_settings_button = QPushButton('Profile settings')
-        self.profile_settings_button.setEnabled(False)
-        self.profile_settings_button.setToolTip('Not available yet.')
+        self.profile_settings_button.clicked.connect(self._open_profile_settings)
         row.addWidget(self.profile_settings_button)
+        self.duplicate_button = QPushButton('Duplicate')
+        self.duplicate_button.clicked.connect(self._duplicate_profile)
+        row.addWidget(self.duplicate_button)
+        self.copy_profiles_button = QPushButton('Copy the included profiles')
+        self.copy_profiles_button.setObjectName('primary')
+        self.copy_profiles_button.setToolTip("Copy the profiles that come with CensorTool (nudity, privacy) into "
+                                             "this instance's configs folder.")
+        self.copy_profiles_button.clicked.connect(self._copy_included_profiles)
+        self.copy_profiles_button.hide()
+        row.addWidget(self.copy_profiles_button)
         row.addStretch(1)
         self.censor_config_button = QPushButton('Censor config')
         self.censor_config_button.setToolTip('What is censored and how. Changes apply right away to a running '
@@ -223,8 +234,15 @@ class MainWindow(QMainWindow):
         self.profile_combo.clear()
         self.profile_combo.addItems(profiles)
         self.profile_combo.blockSignals(False)
+        can_copy = not profiles and profile_settings.can_copy_included_profiles()
+        self.copy_profiles_button.setVisible(can_copy)
         if not profiles:
-            self._show_profile_error("No profiles found in configs/. Create one first (see docs/profiles.md).")
+            hint = "Copy the included profiles to start." if can_copy else "Create one first (see docs/profiles.md)."
+            self._show_profile_error(f"No profiles found in {constants.profiles_path}. {hint}")
+            if self.session is not None:
+                self.session.stop()
+                self.session.deleteLater()
+                self.session = None
             self._update_controls()
             return
         index = profiles.index(preferred) if preferred in profiles else 0
@@ -261,6 +279,51 @@ class MainWindow(QMainWindow):
         self.censor_window.show()
         self.censor_window.raise_()
         self.censor_window.activateWindow()
+
+    def _open_profile_settings(self) -> None:
+        if self.session is None or self.runner.is_running():
+            return
+        from gui.profile_window import open_profile_settings
+        self.session.flush()
+        if open_profile_settings(self.session.profile, self.session.labels, self):
+            self._reload_profile()
+
+    def _reload_profile(self) -> None:
+        """Open the current profile again (its files changed: other models give other labels)."""
+        profile = self.session.profile
+        self.session.stop()
+        self.session.deleteLater()
+        self.session = None
+        self._open_profile(profile)
+
+    def _duplicate_profile(self) -> None:
+        if self.session is None:
+            return
+        source = self.session.profile
+        name, problem = f"{source} copy", ''
+        while True:
+            label = (problem + '\n\n' if problem else '') + f"Name of the copy of '{source}':"
+            name, ok = QInputDialog.getText(self, 'Duplicate profile', label, QLineEdit.Normal, name)
+            if not ok:
+                return
+            problem = profile_settings.check_new_profile_name(name)
+            if not problem:
+                break
+        self.session.flush()
+        try:
+            new = profile_settings.duplicate_profile(source, name)
+        except (OSError, ValueError) as e:
+            QMessageBox.critical(self, 'Duplicate profile', f"Could not copy the profile: {e}")
+            return
+        self._fill_profiles(new)
+
+    def _copy_included_profiles(self) -> None:
+        try:
+            copied = profile_settings.copy_included_profiles()
+        except OSError as e:
+            QMessageBox.critical(self, 'Copy profiles', f"Could not copy the profiles: {e}")
+            return
+        self._fill_profiles(copied[0] if copied else None)
 
     def _show_profile_error(self, message: str) -> None:
         self.profile_error.setText(message)
@@ -340,6 +403,11 @@ class MainWindow(QMainWindow):
             form.setEnabled(not running)
         self.start_button.setEnabled(running or self.session is not None)
         self.censor_config_button.setEnabled(self.session is not None)
+        for button, tip in ((self.profile_settings_button, "The profile's models, backend, and video and live "
+                                                           "settings (pipeline.yml and config.yml)."),
+                            (self.duplicate_button, 'Make a copy of this profile (to try other settings or models).')):
+            button.setEnabled(self.session is not None and not running)
+            button.setToolTip(lock_tip or tip)
         if running:
             stop_text = 'Cancel' if MODES[self.running_mode].progress else 'Stop'
             self.start_button.setText(stop_text)

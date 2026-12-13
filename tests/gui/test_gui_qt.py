@@ -320,3 +320,64 @@ def test_tiles_grow_to_fill_the_window_and_never_shrink(censor_window):
     assert scales == sorted(scales)          # a larger window never gives smaller tiles
     assert scales[-1] > 1.0
     assert not w.main_scroll.verticalScrollBar().isVisible()  # everything fits when there is room
+
+
+# ---------------------------------------------------------------- profile settings
+
+def test_profile_settings_dialog_saves_on_save_only(app, profile, configs_dir):
+    pytest.importorskip('ruamel.yaml')
+    from gui.model.profile_settings import ProfileSettings
+    from gui.profile_window import ProfileSettingsDialog
+    (configs_dir / 'test' / 'pipeline.yml').write_text(
+        'backend: python  # comment\nmodels:\n  - name: m\n    path: m.onnx\n')
+    (configs_dir / 'test' / 'config.yml').write_text(
+        'video_censor_fps: 15\nlive_cap_top: 0\nlive_cap_left: 0\nlive_cap_height: 1080\nlive_cap_width: 1920\n'
+        'live_show_fps: false\nlive_cursor_color: [1, 2, 3]\ncomfy_host: localhost\ncomfy_port: 8188\n'
+        'comfy_workflow: w.json\n')
+    dialog = ProfileSettingsDialog(ProfileSettings('test'))
+    assert not dialog.save_button.isEnabled()          # nothing changed
+    assert 'does not exist' in dialog.warnings.text()  # m.onnx
+
+    from gui.widgets import OptionForm
+    forms = dialog.simple_scroll.widget().findChildren(OptionForm)
+    video = next(f for f in forms if 'video_censor_fps' in f.widgets)
+    video.widgets['video_censor_fps'].setValue(10)
+    assert dialog.save_button.isEnabled()
+    assert 'video_censor_fps: 15' in (configs_dir / 'test' / 'config.yml').read_text()  # not saved yet
+
+    dialog.tabs.setCurrentIndex(1)  # the Advanced tab shows the same, unsaved settings
+    forms = dialog.advanced_scroll.widget().findChildren(OptionForm)
+    model = next(f for f in forms if 'labels' in f.widgets)
+    model.widgets['labels'].setText('person BODY')    # no ':'
+    assert 'Rename labels' in dialog.errors.text() and not dialog.save_button.isEnabled()
+    model.widgets['labels'].setText('person: BODY')
+    assert dialog.errors.text() == '' and dialog.save_button.isEnabled()
+
+    dialog._save()
+    assert 'video_censor_fps: 10' in (configs_dir / 'test' / 'config.yml').read_text()
+    pipeline = (configs_dir / 'test' / 'pipeline.yml').read_text()
+    assert 'backend: python  # comment' in pipeline and 'labels: {person: BODY}' in pipeline
+
+
+def test_main_window_offers_the_included_profiles_when_there_are_none(app, configs_dir, monkeypatch):
+    from gui import main_window as mw
+    from gui.model import profile_settings
+    copied = []
+    monkeypatch.setattr(profile_settings, 'copy_included_profiles', lambda: copied.append(1) or [])
+    window = mw.MainWindow()
+    assert window.copy_profiles_button.isVisibleTo(window)
+    assert not window.profile_settings_button.isEnabled() and not window.duplicate_button.isEnabled()
+    window.copy_profiles_button.click()
+    assert copied
+    window.close()
+
+
+def test_main_window_duplicates_the_profile(app, profile, monkeypatch):
+    from gui import main_window as mw
+    monkeypatch.setattr(mw.QInputDialog, 'getText', staticmethod(lambda *a, **k: ('copy of test', True)))
+    window = mw.MainWindow('test')
+    assert not window.copy_profiles_button.isVisibleTo(window)
+    window.duplicate_button.click()
+    assert window.profile_combo.currentText() == 'copy of test'
+    assert window.session.profile == 'copy of test'
+    window.close()

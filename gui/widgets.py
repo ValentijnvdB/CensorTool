@@ -4,6 +4,8 @@ from __future__ import annotations
 import copy
 from typing import Any, Optional
 
+import yaml
+
 from PySide6.QtCore import QEasingCurve, QPropertyAnimation, QRectF, QSize, Qt, Signal, Property
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (QAbstractButton, QCheckBox, QColorDialog, QComboBox, QDoubleSpinBox, QFileDialog,
@@ -185,12 +187,15 @@ class ColorButton(QPushButton):
 
 
 class PathEdit(QWidget):
-    """A line edit with a browse button, for a file or folder (kind 'path') or a folder ('dir')."""
+    """A line edit with a browse button, for a file or folder (kind 'path'), a folder ('dir') or a file ('file')."""
     textChanged = Signal(str)
 
-    def __init__(self, kind: str, text: str = '', parent: Optional[QWidget] = None):
+    def __init__(self, kind: str, text: str = '', parent: Optional[QWidget] = None, file_filter: str = '',
+                 start_dir: str = ''):
         super().__init__(parent)
         self.kind = kind
+        self.file_filter = file_filter
+        self.start_dir = start_dir
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(6)
@@ -215,7 +220,8 @@ class PathEdit(QWidget):
         if folder:
             path = QFileDialog.getExistingDirectory(self.window(), 'Choose a folder', self.edit.text())
         else:
-            path, _ = QFileDialog.getOpenFileName(self.window(), 'Choose a file', self.edit.text())
+            start = self.edit.text() or self.start_dir
+            path, _ = QFileDialog.getOpenFileName(self.window(), 'Choose a file', start, self.file_filter)
         if path:
             self.edit.setText(path)
 
@@ -291,6 +297,30 @@ class MultiChoiceButton(QPushButton):
         self.valueChanged.emit(self.value())
 
 
+class InvalidValue(str):
+    """What a form field gives when its text cannot be read (e.g. invalid YAML); the text is the reason."""
+
+
+def parse_mapping(text: str) -> Any:
+    """'a: b, c: d' -> {'a': 'b', 'c': 'd'}; InvalidValue when a part has no ':'."""
+    out = {}
+    for part in text.split(','):
+        if not part.strip():
+            continue
+        key, sep, value = part.partition(':')
+        if not sep or not key.strip() or not value.strip():
+            return InvalidValue(f"'{part.strip()}' is not 'name: new name'")
+        out[key.strip()] = value.strip()
+    return out
+
+
+def parse_yaml(text: str) -> Any:
+    try:
+        return yaml.safe_load(text) if text.strip() else []
+    except yaml.YAMLError as e:
+        return InvalidValue(f"not valid YAML ({str(e).splitlines()[0]})")
+
+
 class OptionForm(QWidget):
     """
     A form for a list of OptionSpecs. values() gives the current values; valuesChanged is emitted on every edit
@@ -300,7 +330,8 @@ class OptionForm(QWidget):
 
     def __init__(self, specs: list[OptionSpec], values: Optional[dict[str, Any]] = None,
                  parent: Optional[QWidget] = None, choice_texts: Optional[dict[str, dict[str, str]]] = None,
-                 empty_hints: Optional[dict[str, str]] = None):
+                 empty_hints: Optional[dict[str, str]] = None, file_filters: Optional[dict[str, str]] = None,
+                 start_dirs: Optional[dict[str, str]] = None):
         """
         choice_texts: per key, the text shown for a choice (kinds choice and multichoice); empty_hints: per
         multichoice key, the tooltip when there is nothing to choose.
@@ -309,6 +340,8 @@ class OptionForm(QWidget):
         self.specs = list(specs)
         self.choice_texts = choice_texts or {}
         self.empty_hints = empty_hints or {}
+        self.file_filters = file_filters or {}  # per file key, e.g. 'ONNX models (*.onnx)'
+        self.start_dirs = start_dirs or {}
         self._getters: dict[str, Any] = {}
         self._setters: dict[str, Any] = {}
         self.widgets: dict[str, QWidget] = {}
@@ -391,8 +424,29 @@ class OptionForm(QWidget):
             self._getters[key] = lambda w=w: [p.strip() for p in w.text().split(',') if p.strip()]
             self._setters[key] = lambda v, w=w: w.setText(', '.join(str(x) for x in (v or [])))
             return w
-        if kind in ('path', 'dir'):
-            w = PathEdit(kind)
+        if kind == 'device':
+            w = QComboBox()
+            w.setEditable(True)
+            w.addItems(['cpu', 'cuda', 'cuda:1'])
+            w.currentTextChanged.connect(self._changed(key))
+            self._getters[key], self._setters[key] = w.currentText, lambda v, w=w: w.setCurrentText(str(v))
+            return w
+        if kind == 'mapping':
+            w = QLineEdit()
+            w.setPlaceholderText('name: new name, …')
+            w.textChanged.connect(self._changed(key))
+            self._getters[key] = lambda w=w: parse_mapping(w.text())
+            self._setters[key] = lambda v, w=w: w.setText(', '.join(f'{k}: {x}' for k, x in (v or {}).items()))
+            return w
+        if kind == 'yaml':
+            w = QLineEdit()
+            w.textChanged.connect(self._changed(key))
+            self._getters[key] = lambda w=w: parse_yaml(w.text())
+            self._setters[key] = lambda v, w=w: w.setText(
+                yaml.safe_dump(v, default_flow_style=True, width=100000).strip())
+            return w
+        if kind in ('path', 'dir', 'file'):
+            w = PathEdit(kind, file_filter=self.file_filters.get(key, ''), start_dir=self.start_dirs.get(key, ''))
             w.textChanged.connect(self._changed(key))
             self._getters[key], self._setters[key] = w.text, lambda v, w=w: w.set_text(str(v))
             return w

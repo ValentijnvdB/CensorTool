@@ -17,6 +17,7 @@ ACCENT_SOFT = '#1f2c4d'
 SUCCESS = '#3ecf8e'
 DANGER = '#ff5c6c'
 DANGER_SOFT = '#4a1f26'
+WARNING = '#f0b44c'
 TOGGLE_OFF = '#3a3f4c'
 OFF_BORDER = '#23272f'
 
@@ -200,6 +201,37 @@ QFrame#banner {{
     background: {ACCENT_SOFT};
     border: 1px solid {ACCENT};
     border-radius: 8px;
+}}
+QFrame#card {{
+    background: {SURFACE};
+    border: 1px solid {BORDER};
+    border-radius: 10px;
+}}
+QFrame#card[off="true"] {{
+    background: {BG};
+    border-color: {OFF_BORDER};
+}}
+QLabel#warning {{
+    color: {WARNING};
+}}
+QTabWidget::pane {{
+    border: none;
+    border-top: 1px solid {BORDER};
+}}
+QTabBar::tab {{
+    background: transparent;
+    color: {MUTED};
+    padding: 8px 18px;
+    border: none;
+    border-bottom: 2px solid transparent;
+    font-weight: 600;
+}}
+QTabBar::tab:selected {{
+    color: {TEXT};
+    border-bottom: 2px solid {ACCENT};
+}}
+QTabBar::tab:hover:!selected {{
+    color: {TEXT};
 }}
 QFrame#separator {{
     background: {BORDER};
