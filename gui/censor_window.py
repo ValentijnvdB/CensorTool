@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Callable, Optional
 
-from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QFrame, QHBoxLayout, QInputDialog, QLabel, QMenu, QPushButton,
                                QScrollArea, QVBoxLayout, QWidget, QWidgetAction)
@@ -25,6 +25,7 @@ from gui.widgets import OptionForm, Tile, ToggleSwitch
 FEATURE_TILE = QSize(200, 72)
 STYLE_TILE = QSize(132, 58)
 EXTRA_TILE = QSize(200, 72)
+TILE_MAX_SCALE = 1.7  # tiles grow up to this when there is room for all of them
 SIDEBAR_WIDTH = (320, 460)  # min and max; about 30% of the window in between
 COPY_PART_TITLES = {'style': 'Censor style', 'border': 'Border', 'overlay': 'Overlay', 'inverse': 'Inverse',
                     'advanced': 'Advanced settings'}
@@ -164,11 +165,13 @@ class CensorConfigWindow(QWidget):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.NoFrame)
+        self.main_scroll = scroll
         page = QWidget()
         page.setObjectName('page')
         root = QVBoxLayout(page)
         root.setContentsMargins(28, 22, 22, 22)
         root.setSpacing(12)
+        self.page_layout = root
 
         header = QHBoxLayout()
         header.addWidget(_label('Features', 'h1'))
@@ -230,6 +233,7 @@ class CensorConfigWindow(QWidget):
         root.addSpacing(8)
         extras_box = QWidget()
         extras = FlowLayout(extras_box, item_size=EXTRA_TILE)  # the same size as the feature tiles
+        self.extras_flow = extras
         self.border_tile = SwitchTile('Border', EXTRA_TILE, checkable=False)
         self.border_tile.switched.connect(lambda on: self._set_extra('border_enabled', on))
         self.border_tile.clicked.connect(lambda: self.border_tile.switch.toggle())
@@ -246,7 +250,60 @@ class CensorConfigWindow(QWidget):
         root.addWidget(extras_box)
         root.addStretch(1)
         scroll.setWidget(page)
+        scroll.viewport().installEventFilter(self)
+        self._fit_timer = QTimer(self)
+        self._fit_timer.setSingleShot(True)
+        self._fit_timer.timeout.connect(self._fit_tiles)
         return scroll
+
+    # ------------------------------------------------------------ tile size
+
+    def eventFilter(self, obj, event) -> bool:  # noqa: N802
+        if obj is self.main_scroll.viewport() and event.type() == QEvent.Resize:
+            self._schedule_fit()
+        return super().eventFilter(obj, event)
+
+    def _schedule_fit(self) -> None:
+        self._fit_timer.start(0)
+
+    def _fit_tiles(self) -> None:
+        """
+        Make the tiles as large as possible (up to TILE_MAX_SCALE) while all of them fit in the visible height; as
+        many columns as fit the width. When they do not fit at their smallest size, the page scrolls.
+        """
+        flows = (self.feature_flow, self.style_flow, self.extras_flow)
+        viewport = self.main_scroll.viewport()
+        margins = self.page_layout.contentsMargins()
+        inner = viewport.width() - margins.left() - margins.right()
+        if inner <= 0:
+            return
+        for flow in flows:
+            flow.invalidate()
+        self.page_layout.invalidate()
+        # everything else on the page (headers, buttons, banner, margins) does not depend on the tile size
+        fixed = self.page_layout.heightForWidth(viewport.width()) - sum(
+            flow.grid_height(inner, flow.scale or 1.0) for flow in flows)
+
+        def fits(scale: float) -> bool:
+            return fixed + sum(flow.grid_height(inner, scale) for flow in flows) <= viewport.height()
+
+        if fits(TILE_MAX_SCALE):
+            scale = TILE_MAX_SCALE
+        elif not fits(1.0):
+            scale = 1.0
+        else:
+            low, high = 1.0, TILE_MAX_SCALE
+            for _ in range(12):
+                middle = (low + high) / 2
+                low, high = (middle, high) if fits(middle) else (low, middle)
+            scale = low
+        if all(flow.scale is not None and abs(flow.scale - scale) < 0.005 for flow in flows):
+            return
+        for flow in flows:
+            flow.scale = scale
+            flow.invalidate()
+        self.page_layout.invalidate()
+        self.main_scroll.widget().updateGeometry()
 
     def _build_sidebar(self) -> QWidget:
         self.sidebar = QFrame()
@@ -323,6 +380,7 @@ class CensorConfigWindow(QWidget):
     def _labels_failed(self, message: str) -> None:
         self.labels_note.setText(f"Could not read the labels from the models:\n{message}")
         self.labels_note.show()
+        self._schedule_fit()
 
     @property
     def config(self):
@@ -363,6 +421,7 @@ class CensorConfigWindow(QWidget):
             tile.show()
         self.feature_box.updateGeometry()
         self._update_selection()
+        self._schedule_fit()
 
     def _hide_toggled(self, hide: bool) -> None:
         self.state.hide_disabled = hide
@@ -420,6 +479,7 @@ class CensorConfigWindow(QWidget):
             self.style_tiles[style] = tile
             self.style_flow.addWidget(tile)
             tile.show()
+        self._schedule_fit()
 
     def _style_clicked(self, style: str) -> None:
         if self.selected is None:
@@ -629,11 +689,14 @@ class CensorConfigWindow(QWidget):
                                  f"{self.config.display_name(self.copy_source)} to. Esc cancels.")
         self.banner.show()
         self.copy_button.setChecked(True)
+        self._schedule_fit()
 
     def _cancel_copy(self) -> None:
         self.copy_source = None
         self.banner.hide()
         self.copy_button.setChecked(False)
+        if hasattr(self, '_fit_timer'):
+            self._schedule_fit()
 
     def _copy_menu(self, pos) -> None:
         """Right-click on Copy: choose what is copied (remembered), then start copying."""

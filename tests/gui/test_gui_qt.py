@@ -298,3 +298,25 @@ def test_no_segmentation_model_disables_clip_to(app, profile, configs_dir):
     button = window.sidebar_scroll.widget().findChild(MultiChoiceButton)
     assert not button.isEnabled() and 'no segmentation model' in button.toolTip()
     window.close()
+
+
+def _settle():
+    for _ in range(4):
+        loop = QEventLoop()
+        QTimer.singleShot(20, loop.quit)
+        loop.exec()
+
+
+def test_tiles_grow_to_fill_the_window_and_never_shrink(censor_window):
+    w = censor_window
+    w.show()
+    scales = []
+    for size in ((700, 500), (1000, 700), (1400, 900), (2000, 1300)):
+        w.resize(*size)
+        _settle()
+        scales.append(w.feature_flow.scale)
+        assert w.style_flow.scale == w.extras_flow.scale == w.feature_flow.scale
+    assert scales[0] == 1.0                  # too small: the smallest tiles, and the page scrolls
+    assert scales == sorted(scales)          # a larger window never gives smaller tiles
+    assert scales[-1] > 1.0
+    assert not w.main_scroll.verticalScrollBar().isVisible()  # everything fits when there is room

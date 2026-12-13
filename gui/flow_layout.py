@@ -1,9 +1,10 @@
 """
 A layout that places widgets in rows and wraps to the next row when a row is full (like text).
 
-With item_size it is a grid of equal tiles that grows with the space. The smallest tile size grows with the
-width (from item_size at about four columns' width, up to max_scale times item_size); as many columns as fit
-(no more than there are tiles) share the row; their height grows along, up to max_height_scale.
+With item_size it is a grid of equal tiles. With a scale (set by the window, see CensorConfigWindow._fit_tiles),
+the tiles are item_size times scale: as many columns as fit (no more than there are tiles), stretched a little to
+fill the row. Without one, the tiles share the row (no more columns than tiles), up to max_scale times as wide,
+their height growing along up to max_height_scale.
 """
 from __future__ import annotations
 
@@ -22,6 +23,7 @@ class FlowLayout(QLayout):
         self.item_size = item_size
         self.max_scale = max_scale
         self.max_height_scale = max_height_scale
+        self.scale: Optional[float] = None
         self.setContentsMargins(0, 0, 0, 0)
 
     def addItem(self, item: QLayoutItem) -> None:  # noqa: N802 (Qt names)
@@ -66,25 +68,38 @@ class FlowLayout(QLayout):
         margins = self.contentsMargins()
         return size + QSize(margins.left() + margins.right(), margins.top() + margins.bottom())
 
-    GROWTH = 0.5  # how fast tiles grow with the width beyond the reference width
+    FILL_STRETCH = 1.15  # with a scale: how much wider than item_size * scale a tile may get to fill its row
 
-    def grid_item_size(self, width: int) -> QSize:
-        """The size of each tile in grid mode, for the given width of the layout."""
+    def visible_count(self) -> int:
+        return sum(1 for item in self._items if item.widget() is None or not item.widget().isHidden())
+
+    def grid_item_size(self, width: int, scale: Optional[float] = None) -> tuple[QSize, int]:
+        """The size of each tile in grid mode and the number of columns, for a width of the layout."""
         base, spacing = self.item_size, self._spacing
-        reference = 4 * (base.width() + spacing)
-        grow = min(max(1.0, 1 + (width - reference) / reference * self.GROWTH), self.max_scale)
-        smallest = int(base.width() * grow)
-        visible = sum(1 for item in self._items if item.widget() is None or not item.widget().isHidden())
-        columns = max(1, min((width + spacing) // (smallest + spacing), max(visible, 1)))
+        scale = self.scale if scale is None else scale
+        smallest = int(base.width() * (scale or 1.0))
+        columns = max(1, min((width + spacing) // (smallest + spacing), max(self.visible_count(), 1)))
         item_width = (width - (columns - 1) * spacing) // columns
+        if scale:
+            item_width = max(smallest, min(item_width, int(smallest * self.FILL_STRETCH)))
+            return QSize(item_width, int(base.height() * scale)), columns
         item_width = max(base.width(), min(item_width, int(base.width() * self.max_scale)))
-        scale = item_width / base.width()
-        return QSize(item_width, int(base.height() * min(scale, self.max_height_scale)))
+        grow = item_width / base.width()
+        return QSize(item_width, int(base.height() * min(grow, self.max_height_scale))), columns
+
+    def grid_height(self, width: int, scale: float) -> int:
+        """The height the grid needs for a width at a scale (to find the scale at which everything fits)."""
+        count = self.visible_count()
+        if count == 0:
+            return 0
+        size, columns = self.grid_item_size(width, scale)
+        rows = -(-count // columns)
+        return rows * size.height() + (rows - 1) * self._spacing
 
     def _do_layout(self, rect: QRect, apply: bool) -> int:
         margins = self.contentsMargins()
         area = rect.adjusted(margins.left(), margins.top(), -margins.right(), -margins.bottom())
-        grid = self.grid_item_size(area.width()) if self.item_size is not None else None
+        grid = self.grid_item_size(area.width())[0] if self.item_size is not None else None
         x, y, row_height = area.x(), area.y(), 0
         for item in self._items:
             if item.widget() is not None and item.widget().isHidden():
