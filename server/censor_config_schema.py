@@ -10,7 +10,8 @@ from __future__ import annotations
 
 import copy
 
-from core.censor_config import DEFAULT_AREA_SAFETY, DEFAULT_BLUR_STRENGTH, DEFAULT_PIXEL_FACTOR, Shape
+from core.censor_config import (DEFAULT_AREA_SAFETY, DEFAULT_BLUR_STRENGTH, DEFAULT_CUSTOM_STYLES_DIR,
+                                DEFAULT_PIXEL_FACTOR, Shape)
 
 _COLOR = {
     'type': 'array',
@@ -45,10 +46,24 @@ _AI_REMOVE = _style('ai_remove', 'Inpaints the area with the ComfyUI workflow se
 _DEBUG = _style('debug', 'Draws the outline, label and score instead of censoring. For tuning configs.',
                 {'color': _COLOR})
 
-CENSOR_STYLES = {'blur': _BLUR, 'pixel': _PIXEL, 'bar': _BAR, 'ai_remove': _AI_REMOVE, 'debug': _DEBUG}
+_CUSTOM = {
+    **_style('custom', 'A style installed on the server, in a folder of its custom_styles_dir. Python backend only. '
+                       'The other keys are the style\'s own options.',
+             {'name': {'type': 'string', 'pattern': r'^[A-Za-z0-9_][A-Za-z0-9_.-]*$',
+                       'description': 'The style\'s folder name.'}}),
+    'additionalProperties': True,
+}
+# Either {type: custom, name: <name>} or the shorthand {type: 'custom, <name>'} (as GET-printed by the CLI).
+_CUSTOM['properties']['type'] = {'anyOf': [{'const': 'custom'},
+                                           {'type': 'string', 'pattern': r'^\s*custom\s*,\s*[A-Za-z0-9_][A-Za-z0-9_.-]*\s*$'}]}
+_CUSTOM['oneOf'] = [{'properties': {'type': {'const': 'custom'}}, 'required': ['name']},
+                    {'properties': {'type': {'not': {'const': 'custom'}}}}]
+
+CENSOR_STYLES = {'blur': _BLUR, 'pixel': _PIXEL, 'bar': _BAR, 'ai_remove': _AI_REMOVE, 'debug': _DEBUG,
+                 'custom': _CUSTOM}
 """Every censor_style type."""
 
-INVERSE_CENSOR_STYLES = ('blur', 'pixel', 'bar')
+INVERSE_CENSOR_STYLES = ('blur', 'pixel', 'bar', 'custom')
 
 _TEXT_OVERLAY = {
     'title': 'text',
@@ -152,6 +167,10 @@ SCHEMA = {
         'stickers_dir': {'type': 'string', 'default': 'data/stickers',
                          'description': 'data/stickers or one of its subfolders, relative to the server\'s working '
                                         'directory. See GET /stickers.'},
+        'custom_styles_dir': {'type': 'string', 'default': DEFAULT_CUSTOM_STYLES_DIR.removeprefix('./'),
+                              'readOnly': True,
+                              'description': 'The folder with custom censor styles. Set by the server\'s profile; '
+                                             'a value sent by a client is replaced.'},
     },
     'required': ['features_to_censor', 'default_censor_config'],
     'additionalProperties': False,

@@ -220,7 +220,8 @@ def select_profile() -> str:
         sys.exit(130)
 
 
-GET_TARGETS = ('labels', 'profiles')
+GET_TARGETS = ('labels', 'profiles', 'censor_styles', 'censor_config', 'config', 'pipeline')
+GET_FILE_TARGETS = ('censor_config', 'config', 'pipeline')
 
 
 def print_profiles():
@@ -228,6 +229,31 @@ def print_profiles():
     from app.config import list_profiles
     print('ALL PROFILES:')
     print('\n'.join(list_profiles()), flush=True)
+
+
+def print_config_file(target: str, profile: str | None, config_file: str | None, censor_config_file: str | None,
+                      pipeline_file: str | None):
+    """Print the contents of one of the profile's config files (or the file given to override it), as is."""
+    from app.config import resolve_profile_files
+    config_path, censor_config_path, pipeline_path = resolve_profile_files(
+        profile, config_file=config_file, censor_config_file=censor_config_file, pipeline_file=pipeline_file)
+    path = {'config': config_path, 'censor_config': censor_config_path, 'pipeline': pipeline_path}[target]
+    sys.stdout.write(path.read_text())
+    sys.stdout.flush()
+
+
+def print_censor_styles(profile: str | None, censor_config_file: str | None, pipeline_file: str | None):
+    """Print the censor styles the profile's backend can use, as written in a censor config, one per line after a
+    header line. Custom styles that need another backend are mentioned on stderr."""
+    from app.config import list_censor_styles, resolve_profile_files
+    _, censor_config_path, pipeline_path = resolve_profile_files(
+        profile, censor_config_file=censor_config_file, pipeline_file=pipeline_file)
+    styles, unusable = list_censor_styles(pipeline_path, censor_config_path)
+    print('ALL CENSOR STYLES:')
+    print('\n'.join(styles), flush=True)
+    if unusable:
+        print(f"Not available with this profile's backend (custom styles need 'backend: python'): "
+              f"{'; '.join(unusable)}", file=sys.stderr, flush=True)
 
 
 def print_labels():
@@ -259,8 +285,10 @@ def get_mode_overview():
         "'http': start the http server. "
         "'init': create the data folders. "
         "'validate': check which modes work on this machine. "
-        "'get': print a list and exit: 'get labels' (the labels of the profile's models, usable in the censor "
-        "config) or 'get profiles' (the available profiles)."
+        "'get': print something and exit: 'get labels' (the labels of the profile's models, usable in the censor "
+        "config), 'get profiles' (the available profiles), 'get censor_styles' (the censor styles the profile's "
+        "backend can use, custom ones as 'custom, <name>'), or 'get censor_config', 'get config' or 'get pipeline' "
+        "(the contents of the profile's censor_config.yml, config.yml or pipeline.yml)."
     )
 
 
@@ -378,6 +406,20 @@ def main():
 
     # Initialize the censor app
     profile = args.profile if args.profile is not None else select_profile()
+
+    if args.mode == 'get' and args.target == 'censor_styles':
+        try:
+            print_censor_styles(profile, args.censor_config, args.pipeline)
+        except (ProfileError, ValueError) as e:
+            parser.error(str(e))
+        return
+
+    if args.mode == 'get' and args.target in GET_FILE_TARGETS:
+        try:
+            print_config_file(args.target, profile, args.config, args.censor_config, args.pipeline)
+        except ProfileError as e:
+            parser.error(str(e))
+        return
 
     try:
         init_app(profile=profile, config_file=args.config, default_censor_config=args.censor_config,

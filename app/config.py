@@ -278,14 +278,95 @@ def apply_comfy_settings(config: Any, override: bool) -> Any:
     return config
 
 
+# custom_styles_dir of the profile's censor_config.yml (absolute), set when it is read; None before that.
+_profile_custom_styles_dir: Path | None = None
+
+
+def resolve_custom_styles_dir(custom_styles_dir: Any = None) -> Path:
+    """The absolute path of a custom_styles_dir: relative to the working directory, data/custom_censor_style when
+    None."""
+    if not custom_styles_dir:
+        return constants.custom_styles_root_path.resolve()
+    return (constants.instance_dir / str(custom_styles_dir)).resolve()
+
+
+def _custom_styles(config: dict) -> list[dict]:
+    from core.custom_styles import is_custom_type
+    styles = _censor_styles(config)
+    inverse = config.get('inverse_censor_style')
+    if isinstance(inverse, dict):
+        styles.append(inverse)
+    return [style for style in styles if is_custom_type(style.get('type', ''))]
+
+
+def _custom_style_label(style: dict) -> str:
+    from core.custom_styles import CustomStyleError, custom_style_name
+    try:
+        return str(custom_style_name(style))
+    except CustomStyleError:
+        return str(style.get('type'))
+
+
+def check_custom_styles_backend(config: Any) -> Any:
+    """
+    Custom styles only work with the Python backend: censor_core would silently blur them instead.
+
+    :raises CensorConfigError: if the cpp backend is selected and the config uses a custom style.
+    """
+    if isinstance(config, dict) and backend.selected_name() == 'cpp':
+        names = sorted({_custom_style_label(style) for style in _custom_styles(config)})
+        if names:
+            raise CensorConfigError(f"custom censor styles ({', '.join(names)}) only work with the python backend; "
+                                    f"set 'backend: python' in pipeline.yml or use another censor_style.")
+    return config
+
+
+def set_custom_styles_dir(config: Any, client: bool) -> Any:
+    """
+    Make custom_styles_dir absolute. A client may not choose it (it is a folder of code the server runs): its
+    configs always get the profile's folder.
+    """
+    if not isinstance(config, dict):
+        return config
+    if client:
+        config['custom_styles_dir'] = str(_profile_custom_styles_dir or resolve_custom_styles_dir())
+    else:
+        config['custom_styles_dir'] = str(resolve_custom_styles_dir(config.get('custom_styles_dir')))
+    return config
+
+
+def list_censor_styles(pipeline_path: Path | str, censor_config_path: Path | str) -> tuple[list[str], list[str]]:
+    """
+    The censor styles a profile can use, as written in a censor config: the built-in types, then 'custom, <name>'
+    for each folder in its custom_styles_dir that has a style.py (python backend only).
+
+    Reads the backend from pipeline.yml and custom_styles_dir from the censor config; loads neither the backend
+    nor the styles.
+
+    :return: (usable styles, custom styles that need another backend)
+    """
+    from core.censor_config import BUILTIN_CENSOR_STYLES
+    from core.custom_styles import available_styles
+
+    _, _, backend_name = load_pipeline_runtime(pipeline_path)
+    with open(censor_config_path, 'r') as f:
+        censor_config = yaml.safe_load(f)
+    styles_dir = censor_config.get('custom_styles_dir') if isinstance(censor_config, dict) else None
+    custom = [f'custom, {name}' for name in available_styles(resolve_custom_styles_dir(styles_dir))]
+    if backend.normalize(backend_name) == 'python':
+        return [*BUILTIN_CENSOR_STYLES, *custom], []
+    return list(BUILTIN_CENSOR_STYLES), custom
+
+
 def check_client_censor_config(config: Any) -> Any:
     """
-    Make a censor config received from a client safe to use: stickers only from data/stickers, and the ComfyUI
-    settings always from config.yml.
+    Make a censor config received from a client safe to use: stickers only from data/stickers, the ComfyUI
+    settings always from config.yml, and custom styles only from the profile's custom_styles_dir.
 
     :raises CensorConfigError: if the config is not allowed.
     """
-    return apply_comfy_settings(restrict_sticker_paths(config), override=True)
+    config = apply_comfy_settings(restrict_sticker_paths(config), override=True)
+    return check_custom_styles_backend(set_custom_styles_dir(config, client=True))
 
 
 def read_censor_config_from_file(path: Path | str | None = None) -> dict[str, Any]:
@@ -296,6 +377,9 @@ def read_censor_config_from_file(path: Path | str | None = None) -> dict[str, An
 
     :return: CensorConfig object
     """
+    global _profile_custom_styles_dir
+    is_profile_file = path is None or (_default_censor_config_path is not None
+                                       and Path(path).resolve() == Path(_default_censor_config_path).resolve())
     if path is None:
         path: Path = _default_censor_config_path
 
@@ -307,9 +391,12 @@ def read_censor_config_from_file(path: Path | str | None = None) -> dict[str, An
     if isinstance(default_config, dict) and default_config.get('feature_overrides', {}) is None:
         default_config['feature_overrides'] = {}
     apply_comfy_settings(default_config, override=False)
+    set_custom_styles_dir(default_config, client=False)
+    if is_profile_file and isinstance(default_config, dict):
+        _profile_custom_styles_dir = Path(default_config['custom_styles_dir'])
 
     try:
-        return restrict_sticker_paths(default_config)
+        return check_custom_styles_backend(restrict_sticker_paths(default_config))
     except CensorConfigError as e:
         raise CensorConfigError(f"{path}: {e}") from None
 

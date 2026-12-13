@@ -97,6 +97,11 @@ def name() -> str:
     return _name
 
 
+def selected_name() -> str | None:
+    """Name of the selected backend, or None if none was selected yet (does not select one)."""
+    return _name
+
+
 def is_available(backend: str) -> bool:
     """Whether a backend can be imported, without selecting it."""
     value = normalize(backend)

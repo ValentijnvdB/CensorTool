@@ -11,8 +11,10 @@ from typing import Optional
 import cv2
 import numpy as np
 
+from . import custom_styles
 from .boxes import Box, merge_boxes
-from .censor_config import CensorConfig, CsAIRemove, CsBar, CsBlur, CsDebug, CsPixel, OvSticker, OvText
+from .censor_config import (CensorConfig, CsAIRemove, CsBar, CsBlur, CsCustom, CsDebug, CsPixel, OvSticker,
+                            OvText)
 from .geometry import Polygon, bounding_rect, intersect_rects, rect_empty
 
 
@@ -81,6 +83,25 @@ def draw_debug(image: np.ndarray, box: Box) -> None:
     cv2.putText(image, text, (x, y - 5), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 1)
 
 
+def custom_censor_area(image: np.ndarray, box: Box, style: CsCustom) -> None:
+    """Runs a custom style's censor() on the box's bounding rectangle; keeps only the pixels inside the polygon."""
+    points = box.polygon
+    if len(points) < 3:
+        return
+    rect = _clipped_rect(image, points)
+    if rect_empty(rect):
+        return
+    x, y, w, h = rect
+    roi = image[y:y + h, x:x + w]
+    mask = _mask(rect, points)
+    view = image.view()
+    view.flags.writeable = False
+    context = custom_styles.StyleContext(view, rect, points.copy(), box.label, box.score)
+    plugin = custom_styles.load_style(style.styles_dir, style.name)
+    result = custom_styles.call_censor(plugin, roi.copy(), mask.copy(), style.options, context)
+    _copy_masked(result, roi, mask)
+
+
 def draw_censor_box(image: np.ndarray, box: Box) -> np.ndarray:
     """Applies the box. Returns the image: in place, except for ai_remove, which returns a new one."""
     style = box.censor_style
@@ -94,6 +115,8 @@ def draw_censor_box(image: np.ndarray, box: Box) -> np.ndarray:
         return remove_feature(image, box.polygon, style)
     elif isinstance(style, CsDebug):
         draw_debug(image, box)
+    elif isinstance(style, CsCustom):
+        custom_censor_area(image, box, style)
     return image
 
 
@@ -123,6 +146,9 @@ def apply_inverse_censor(image: np.ndarray, boxes: list[Box], config: CensorConf
             small = cv2.resize(image, (max(1, w // style.factor), max(1, h // style.factor)),
                                interpolation=cv2.INTER_LINEAR)
             image[:] = cv2.resize(small, (w, h), interpolation=cv2.INTER_NEAREST)
+    elif isinstance(style, CsCustom):
+        plugin = custom_styles.load_style(style.styles_dir, style.name)
+        image[:] = custom_styles.call_inverse(plugin, image.copy(), style.options)
 
     for (x, y, w, h), original, mask in regions:
         _copy_masked(original, image[y:y + h, x:x + w], mask)

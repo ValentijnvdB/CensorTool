@@ -21,6 +21,7 @@ data_root = instance_dir / 'data'
 uncensored_path = data_root / 'uncensored'
 censored_path = data_root / 'censored'
 stickers_root_path = data_root / 'stickers'
+custom_styles_root_path = data_root / 'custom_censor_style'  # default custom_styles_dir
 debug_path = data_root / 'debug'
 assets_path = install_dir / 'data' / 'assets'  # ships with the program
 temp_path = data_root / 'temp'

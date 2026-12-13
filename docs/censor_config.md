@@ -66,12 +66,13 @@ feature_overrides:
 | `features_to_censor`        | -                  | The labels to censor. Required. |
 | `default_censor_config`     | -                  | The [censor box](#censor-box) used for every feature. Required. |
 | `feature_overrides`         | -                  | Per label, the censor box settings that differ from the default. See [Overrides](#overrides). |
-| `inverse_censor_style`      | `blur` (31)        | The [style](#censor-styles) used for [inverse censoring](#inverse-censoring): `blur`, `pixel` or `bar`. |
+| `inverse_censor_style`      | `blur` (31)        | The [style](#censor-styles) used for [inverse censoring](#inverse-censoring): `blur`, `pixel`, `bar` or a `custom` style that has `inverse()`. |
 | `force_inverse_censor`      | `false`            | Apply the inverse censor even when no inverse feature is found (the whole image is censored). |
 | `merge_overlapping_borders` | `false`            | Draw one border around overlapping censored areas instead of one per area. With different colors or thicknesses, one is picked. |
 | `enable_overlays`           | `true`             | Master switch for [overlays](#overlays). |
 | `enable_watermark`          | `false`            | Add a small "Censored using CensorTool" watermark. |
 | `stickers_dir`              | `./data/stickers`  | Folder with the sticker images. Must be `data/stickers` or one of its subfolders; a relative path is relative to the working directory. |
+| `custom_styles_dir`         | `./data/custom_censor_style` | Folder with [custom censor styles](#custom-censor-styles); a relative path is relative to the working directory. Only from the profile's `censor_config.yml`: the server replaces a value sent by a client. |
 
 ## Censor box
 
@@ -105,8 +106,46 @@ censor_style:
 | `pixel`     | `factor: <int>` (20)        | Pixelates the area. `20` turns a 200x400 region into 10x20 blocks. |
 | `ai_remove` | -                           | Inpaints the area with a ComfyUI workflow (e.g. to add clothing). Needs a running ComfyUI server and workflow, set in [config.yml](config.md#ai_remove-comfyui). Slow. |
 | `debug`     | `color: [R, G, B]`          | Draws the outline, label and score instead of censoring. For tuning configs. |
+| `custom`    | `name: <folder>`, any others | Your own Python code (also written as `type: "custom, <folder>"`), see [Custom censor styles](#custom-censor-styles). Python backend only. |
 
-Overlapping areas are drawn in the order `ai_remove`, `blur`, `pixel`, `bar`, so bars always end up on top.
+Overlapping areas are drawn in the order `ai_remove`, `blur`, `pixel`, `bar`, so bars always end up on top. A
+custom style is drawn at its `PRIORITY` (default 15: after `pixel`, before `bar`).
+
+### Custom censor styles
+
+Put a folder with a `style.py` in `data/custom_censor_style/` (or the folder set in `custom_styles_dir`) and use the
+folder name in a censor config. `python main.py get censor_styles -p <profile>` lists the styles the profile can use,
+custom ones as `custom, <name>`. Every other key is handed to the style as its options:
+
+```yaml
+censor_style:
+    type: custom
+    name: frosted_glass
+    radius: 12
+```
+
+`type: "custom, frosted_glass"` (as printed by `get censor_styles`) is the same as `type: custom` with
+`name: frosted_glass`.
+
+`style.py` defines:
+
+| Name                                  | Required | Description |
+|---------------------------------------|----------|-------------|
+| `censor(region, mask, options, context)` | yes   | `region`: a copy of the image inside the area's bounding rectangle (H x W x 3, `uint8`, BGR). `mask`: H x W `uint8`, 255 inside the area's outline. `options`: a dict of the other keys. `context`: `image` (the whole image, read-only), `rect` (`x, y, w, h` of the region), `polygon`, `label` and `score`. Return the censored region (same shape), or `None` after changing `region` in place. Only the pixels inside the mask end up in the image. |
+| `validate(options)`                   | no       | Called when the config is loaded; raise (e.g. `ValueError`) to reject the options. |
+| `inverse(image, options)`             | no       | Censors a copy of the whole image, so the style can be the `inverse_censor_style`. Return it or change it in place. |
+| `PRIORITY`                            | no       | Draw order, lower first (`ai_remove` 0, `blur` 5, `pixel` 10, `bar` 20, `debug` 100). Default 15. |
+
+An example to copy is in [examples/custom_censor_style/frosted_glass](examples/custom_censor_style/frosted_glass/style.py).
+
+- A missing style, a broken `style.py` or options that `validate` rejects make the config invalid. Unlike an
+  unknown built-in type, it does not fall back to `blur`. If `censor()` raises, the image or video fails, so
+  nothing is left uncensored.
+- `style.py` is reloaded when it changes. Helper modules it imports from its folder are not.
+- Several images are censored at the same time, so `censor()` must be thread-safe.
+- Custom styles only work with `backend: python`. With `backend: cpp` a config that uses one is rejected.
+- A style is code that the program runs with your permissions: only put styles you trust in the folder. HTTP
+  clients can pick a style by name, but they can't change the folder.
 
 ## Shapes
 

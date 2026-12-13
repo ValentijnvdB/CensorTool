@@ -111,6 +111,10 @@ python main.py <mode> [arguments]
 | `validate` | Check which features work on this machine. | [validate](docs/modes/validate.md) |
 | `get labels` | Print the labels the profile's models produce (after an `ALL VALID LABELS:` line, one per line) and exit. | |
 | `get profiles` | Print the available profiles (after an `ALL PROFILES:` line, one per line) and exit. | |
+| `get censor_styles` | Print the censor styles the profile's backend can use, as written in a censor config (after an `ALL CENSOR STYLES:` line, one per line; custom styles as `custom, <name>`) and exit. | [censor styles](docs/censor_config.md#censor-styles) |
+| `get censor_config` | Print the profile's `censor_config.yml` as is and exit. | |
+| `get config` | Print the profile's `config.yml` as is and exit. | |
+| `get pipeline` | Print the profile's `pipeline.yml` as is and exit. | |
 
 Arguments for every mode:
 
