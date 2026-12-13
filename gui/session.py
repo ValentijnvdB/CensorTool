@@ -34,14 +34,7 @@ class ProfileSession(QObject):
         self.labels: Optional[list[str]] = info.labels if info else None
         self.segmentation_labels: Optional[list[str]] = info.segmentation if info else None  # clip_to targets
 
-        config = censor.load(profile)
-        if config is None:
-            # a new GUI config: the profile's enabled features, with the defaults
-            enabled = censor.profile_enabled_features(self.profile_censor_config)
-            config = censor.new_config(self.labels if self.labels is not None else enabled, enabled)
-        elif self.labels is not None:
-            config.sync_labels(self.labels)
-        self.config: GuiCensorConfig = config
+        self.config: GuiCensorConfig = censor.load_or_create(profile, self.profile_censor_config, self.labels)
         self.save_now()
 
         self._save_timer = QTimer(self)

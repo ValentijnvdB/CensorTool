@@ -86,6 +86,29 @@ file. A new model gets all of the preset's settings; for an existing model only 
 filled in. Models that match nothing get a generic default. Add your own models to that file to get their settings
 filled in.
 
+## Changing the censor config of a mode started from the command line
+
+```
+python main.py live --profile nudity --ui      # also: webcam, overlay and http; --gui works too
+```
+
+`--ui` opens only the censor config window next to the mode, so you can change what is censored while it runs. The
+mode then uses the GUI's censor config of the profile (`configs/_gui/<profile>/censor_config.yml`, made from the
+defaults when the GUI has none yet), the same one the GUI uses: changes made here are there the next time you open
+the GUI, and the other way around. Changes apply within half a second.
+
+Don't edit the same profile in this window and in the GUI at the same time: each window saves its own copy, so the
+last change wins.
+
+- Stopping the mode (Ctrl+C) closes the window; closing the window leaves the mode running.
+- To open the window again after closing it: click its tray icon (*Censor config: <profile>*), press `c` in the
+  live or webcam window, or choose *Open censor config* in the overlay's tray menu (overlay mode has no separate tray
+  icon for it).
+- `--ui` cannot be combined with `--censor-config`: the window can only edit the GUI's censor config. Leave out one
+  of them.
+- The profile must be one of the profiles in `configs/`.
+- It needs the GUI's requirements (`pip install -r requirements-ui.txt`); without them the mode does not start.
+
 ## What the GUI changes
 
 | File | What |

@@ -45,5 +45,6 @@ expired; create a new one the same way.
 | `--port` | `8443` | Port to listen on. |
 | `--ssl` | off | Use HTTPS. |
 | `--ssl-cert`, `--ssl-key` | `certs/cert.pem`, `certs/key.pem` | Certificate and key for HTTPS. |
+| `--ui` (`--gui`) | off | Also open the GUI's censor config window, to change what is censored while the server runs. See [--ui](../gui.md#changing-the-censor-config-of-a-mode-started-from-the-command-line). |
 
 The [general arguments](../../README.md#usage) (`--profile`, `--debug`, ...) work as well.

@@ -359,6 +359,14 @@ def main():
                         help='Whether to only analyze the images and videos (does not apply censoring).')
     flags_parser.add_argument("-r", "--recursive", action='store_true', help="Recursively censor all files subdirectories of the input directory.")
     flags_parser.add_argument('--debug', action='store_true', help='Whether to enable debug mode.')
+    flags_parser.add_argument('--ui', '--gui', dest='ui', action='store_true',
+                              help="Live, webcam, overlay and http: also open the GUI's censor config window, to "
+                                   "change what is censored while the mode runs. The mode uses the GUI's censor "
+                                   "config of the profile (configs/_gui/<profile>/censor_config.yml), so it cannot be "
+                                   "combined with --censor-config. Needs requirements-ui.txt.")
+    # internal: 'ui --censor-window <pid>' is the censor config window of a mode started with --ui
+    flags_parser.add_argument('--censor-window', type=int, default=None, help=argparse.SUPPRESS)
+    flags_parser.add_argument('--censor-window-no-tray', action='store_true', help=argparse.SUPPRESS)
     flags_parser.add_argument('--progress', default='bar', choices=PROGRESS_FORMATS,
                               help="File mode: 'bar' shows a progress bar, 'json' prints one machine-readable line "
                                    "per finished file instead (for programs that run CensorTool, see "
@@ -418,6 +426,19 @@ def main():
     elif args.target is not None:
         parser.error(f"unexpected argument {args.target!r} (only get mode takes one)")
 
+    if args.ui:
+        from gui import companion
+        if args.mode not in companion.UI_MODES:
+            parser.error("--ui can only be used with live, webcam, overlay and http mode")
+        if args.censor_config is not None:
+            parser.error("--ui edits the GUI's censor config of the profile, so it cannot be combined with "
+                         "--censor-config. Leave out one of them.")
+        problem = companion.missing_requirements()
+        if problem:
+            parser.error(problem)
+    if args.censor_window is not None and args.mode not in ('ui', 'gui'):
+        parser.error("--censor-window is only used by the GUI")
+
     if args.mode == 'validate':
         run_validate(args, argv)
 
@@ -428,10 +449,19 @@ def main():
     if args.mode in ('ui', 'gui'):
         # the GUI runs every mode in its own process; it does not load a profile itself
         from gui.app import run
-        sys.exit(run(args.profile))
+        sys.exit(run(args.profile, censor_window_for=args.censor_window, tray=not args.censor_window_no_tray))
 
     # Initialize the censor app
     profile = args.profile if args.profile is not None else select_profile()
+
+    ui_window = None
+    if args.ui:
+        from gui import companion
+        try:
+            profile = companion.profile_name(profile)
+            args.censor_config = str(companion.prepare_censor_config(profile))
+        except (ProfileError, ValueError, OSError) as e:
+            parser.error(str(e))
 
     if args.mode == 'get' and args.target == 'censor_styles':
         try:
@@ -464,6 +494,20 @@ def main():
 
     init.init_dirs(input_path, output_path)
 
+    if args.ui:
+        logger.info(f"Using the GUI's censor config: {args.censor_config}")
+        # overlay mode has its own tray icon, with 'Open censor config'
+        ui_window = companion.start_window(profile, tray=args.mode != 'overlay')
+    try:
+        run_mode(args, input_path, output_path, command)
+    finally:
+        if ui_window is not None:
+            companion.stop_window(ui_window)
+
+    logger.info("Done")
+
+
+def run_mode(args, input_path: Path, output_path: Path, command: list[str] | None) -> None:
     ############ Start the correct mode ############
     if args.mode in ['init']:
         pass  # already created all dirs above
@@ -512,8 +556,6 @@ def main():
 
     else:
         raise ValueError(f'Unknown mode: {args.mode}')
-
-    logger.info("Done")
 
 
 if __name__ == '__main__':

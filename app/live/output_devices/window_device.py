@@ -29,6 +29,8 @@ class WindowDevice(OutputDevice):
             return 'quit'
         if key == ord('r'):
             return 'reload'
+        if key == ord('c'):
+            return 'censor_config'
         return None
 
     def push_frame(self, frame: np.ndarray, timestamp: float | None = None, source=None):

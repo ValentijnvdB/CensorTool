@@ -392,6 +392,22 @@ def new_config(labels: Iterable[str], enabled: Iterable[str] = ()) -> GuiCensorC
     return config
 
 
+def load_or_create(profile: str, profile_censor_config: Path,
+                   labels: Optional[Iterable[str]] = None) -> GuiCensorConfig:
+    """
+    The GUI config of a profile. A new one (there is none yet) has the profile's features_to_censor switched on;
+    labels (the models' labels, when known) are added to it, switched off.
+    """
+    labels = list(labels) if labels is not None else None
+    config = load(profile)
+    if config is None:
+        enabled = profile_enabled_features(profile_censor_config)
+        config = new_config(labels if labels is not None else enabled, enabled)
+    elif labels is not None:
+        config.sync_labels(labels)
+    return config
+
+
 def load(profile: str) -> Optional[GuiCensorConfig]:
     """The saved GUI config of a profile, None if there is none yet."""
     path = paths.gui_censor_file(profile)

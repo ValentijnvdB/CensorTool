@@ -488,6 +488,9 @@ class OverlayApp:
         menu.addAction(self._auto_action)
         add_action(menu, 'Always censor a program...', lambda: self._start_pick(self._bridge.program_picked))
         menu.addSeparator()
+        from gui import companion  # started with --ui: the censor config window (no Qt import of its own)
+        if companion.is_active():
+            add_action(menu, 'Open censor config', companion.show_window)
         add_action(menu, 'Reload configs', lambda: self.overlay.add_command('reload'))
         add_action(menu, 'Quit', self.quit)
         self._menu = menu

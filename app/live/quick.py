@@ -94,6 +94,15 @@ class CaptureThread(Thread):
         self.join(timeout=2)
 
 
+def show_censor_config_window() -> None:
+    """The 'c' key: open the censor config window of a mode started with --ui (again)."""
+    from gui import companion  # no Qt: the window is a separate process
+    if companion.is_active():
+        companion.show_window()
+    else:
+        logger.info("Start with --ui to change the censor config while censoring (python main.py live --ui).")
+
+
 def wait_for_frames(cond: Condition, captures: list[CaptureThread], timeout: float):
     """Wait until one of the capture threads (which share cond) has a frame or an error, at most timeout seconds."""
     with cond:
@@ -243,6 +252,8 @@ def live_censor_loop(stop_event: Event, input_device: InputDevice | Sources, out
                         stop_event.set()
                         break
                     force_reload = command == 'reload'
+                    if command == 'censor_config':
+                        show_censor_config_window()
 
                     # reload config.yml and the censor config if they changed. The censor config is also reread
                     # when config.yml changed, because it takes the comfy settings from it.
