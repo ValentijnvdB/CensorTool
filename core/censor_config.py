@@ -29,6 +29,7 @@ DEFAULT_AREA_SAFETY = 0.1    # width_area_safety and height_area_safety
 DEFAULT_CUSTOM_STYLES_DIR = './data/custom_censor_style'
 
 BUILTIN_CENSOR_STYLES = ('ai_remove', 'bar', 'blur', 'debug', 'pixel')  # the same in both backends
+DEFAULT_MERGE_OVERLAPPING_AREAS = True
 
 
 # -------------------------------- Censor styles --------------------------------
@@ -125,6 +126,12 @@ class CensorConfig:
     stickers_dir: Path
     custom_styles_dir: Path
     clip_min_probability: dict[str, float]  # clip_to target -> score threshold
+    # style name (see censor_style_name) -> whether overlapping areas of that style are censored as one;
+    # styles not in it do (DEFAULT_MERGE_OVERLAPPING_AREAS)
+    merge_overlapping_areas: dict[str, bool] = field(default_factory=dict)
+
+    def merges_overlapping(self, style: CensorStyle) -> bool:
+        return self.merge_overlapping_areas.get(censor_style_name(style), DEFAULT_MERGE_OVERLAPPING_AREAS)
 
 
 # -------------------------------------- Known keys --------------------------------------
@@ -132,6 +139,7 @@ ROOT_KEYS = [
     "features_to_censor", "default_censor_config", "feature_overrides",
     "merge_overlapping_borders", "enable_overlays",
     "force_inverse_censor", "inverse_censor_style", "enable_watermark", "stickers_dir", "custom_styles_dir",
+    "merge_overlapping_areas",
 ]
 REMOVED_ROOT_KEYS = {
     "body_conf_threshold": "set min_probability on the segmentation label (e.g. feature_overrides.BODY).",
@@ -232,6 +240,47 @@ def _parse_censor_style(d: Any, where: str, styles_dir: Path = Path(DEFAULT_CUST
 
     log_warning(f"Unknown censor_style type '{kind}', defaulting to blur({DEFAULT_BLUR_STRENGTH}).")
     return CsBlur(DEFAULT_BLUR_STRENGTH)
+
+
+def censor_style_name(style: CensorStyle) -> str:
+    """The name of a style as merge_overlapping_areas and get censor_styles write it: 'blur', 'custom, <name>'."""
+    if isinstance(style, CsCustom):
+        return f"custom, {style.name}"
+    return {CsBlur: 'blur', CsPixel: 'pixel', CsBar: 'bar', CsAIRemove: 'ai_remove', CsDebug: 'debug'}[type(style)]
+
+
+def _parse_merge_overlapping_areas(d: Any, styles_dir: Path) -> dict[str, bool]:
+    """
+    {style name: bool}. Names are built-in types or 'custom, <name>' (also written as {type: custom, name: ...}'s
+    shorthand with other spacing). A name that is not a built-in type or an installed custom style (a folder in
+    styles_dir), or a value that is not true/false, is reported as a warning and left out.
+    """
+    where = "merge_overlapping_areas"
+    if d is None:
+        return {}
+    if not isinstance(d, dict):
+        log_warning(f"{where} must be a mapping of censor style names to true/false; ignored.")
+        return {}
+    result: dict[str, bool] = {}
+    for key, value in d.items():
+        key = str(key)
+        if custom_styles.is_custom_type(key):
+            name = custom_styles.custom_style_name({'type': key})
+            if name is None or not (Path(styles_dir) / name).is_dir():
+                log_warning(f"{where}: '{key}' is not an installed custom style (no folder {Path(styles_dir) / str(name)}); "
+                            f"ignored.")
+                continue
+            key = f"custom, {name}"
+        elif key not in BUILTIN_CENSOR_STYLES:
+            log_warning(f"{where}: unknown censor style '{key}'{did_you_mean(key, list(BUILTIN_CENSOR_STYLES))}; ignored. "
+                        f"Custom styles are written 'custom, <name>'.")
+            continue
+        if not isinstance(value, bool):
+            log_warning(f"{where}.{key} must be true or false, got {value!r}; using "
+                        f"{str(DEFAULT_MERGE_OVERLAPPING_AREAS).lower()}.")
+            continue
+        result[key] = value
+    return result
 
 
 def _parse_overlay(d: Any, where: str) -> Optional[Overlay]:
@@ -403,6 +452,7 @@ def _censor_config_from_dict(root: Any) -> CensorConfig:
         enable_watermark=bool(root.get('enable_watermark', False)),
         stickers_dir=Path(str(root.get('stickers_dir', './data/stickers'))),
         custom_styles_dir=styles_dir,
+        merge_overlapping_areas=_parse_merge_overlapping_areas(root.get('merge_overlapping_areas'), styles_dir),
         clip_min_probability=clip_min_probability,
     )
 

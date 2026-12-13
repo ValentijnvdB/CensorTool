@@ -10,8 +10,10 @@ from __future__ import annotations
 
 import copy
 
-from core.censor_config import (DEFAULT_AREA_SAFETY, DEFAULT_BLUR_STRENGTH, DEFAULT_CUSTOM_STYLES_DIR,
-                                DEFAULT_PIXEL_FACTOR, Shape)
+from core.censor_config import (BUILTIN_CENSOR_STYLES, DEFAULT_AREA_SAFETY, DEFAULT_BLUR_STRENGTH,
+                                DEFAULT_CUSTOM_STYLES_DIR, DEFAULT_PIXEL_FACTOR, Shape)
+
+CUSTOM_SHORTHAND_PATTERN = r'^\s*custom\s*,\s*[A-Za-z0-9_][A-Za-z0-9_.-]*\s*$'  # 'custom, <name>'
 
 _COLOR = {
     'type': 'array',
@@ -55,7 +57,7 @@ _CUSTOM = {
 }
 # Either {type: custom, name: <name>} or the shorthand {type: 'custom, <name>'} (as GET-printed by the CLI).
 _CUSTOM['properties']['type'] = {'anyOf': [{'const': 'custom'},
-                                           {'type': 'string', 'pattern': r'^\s*custom\s*,\s*[A-Za-z0-9_][A-Za-z0-9_.-]*\s*$'}]}
+                                           {'type': 'string', 'pattern': CUSTOM_SHORTHAND_PATTERN}]}
 _CUSTOM['oneOf'] = [{'properties': {'type': {'const': 'custom'}}, 'required': ['name']},
                     {'properties': {'type': {'not': {'const': 'custom'}}}}]
 
@@ -161,6 +163,12 @@ SCHEMA = {
                                  'description': 'Apply the inverse censor even when no inverse feature is found.'},
         'merge_overlapping_borders': {'type': 'boolean', 'default': False,
                                       'description': 'One border around overlapping censored areas.'},
+        'merge_overlapping_areas': {
+            'type': 'object', 'default': {}, 'additionalProperties': {'type': 'boolean'},
+            'propertyNames': {'anyOf': [{'enum': list(BUILTIN_CENSOR_STYLES)}, {'pattern': CUSTOM_SHORTHAND_PATTERN}]},
+            'description': 'Per style (blur, pixel, ..., or "custom, <name>"): whether overlapping areas of that '
+                           'style (with the same options) are censored as one area, so the overlap is not censored '
+                           'twice. Styles not listed: true.'},
         'enable_overlays': {'type': 'boolean', 'default': True, 'description': 'Master switch for overlays.'},
         'enable_watermark': {'type': 'boolean', 'default': False,
                              'description': 'Add a small "Censored using CensorTool" watermark.'},

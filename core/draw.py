@@ -12,7 +12,7 @@ import cv2
 import numpy as np
 
 from . import custom_styles
-from .boxes import Box, merge_boxes
+from .boxes import Box, merge_areas, merge_boxes
 from .censor_config import (CensorConfig, CsAIRemove, CsBar, CsBlur, CsCustom, CsDebug, CsPixel, OvSticker,
                             OvText)
 from .geometry import Polygon, bounding_rect, intersect_rects, rect_empty
@@ -354,6 +354,32 @@ def remove_feature(image: np.ndarray, polygon: Polygon, style: CsAIRemove) -> np
     raise RuntimeError("No image outputs found in ComfyUI history entry.")
 
 
+# -------------------------------- merging areas --------------------------------
+def merge_overlapping_areas(boxes: list[Box], config: CensorConfig) -> list[Box]:
+    """
+    The boxes to draw: overlapping boxes with the same style (and options) as one box over their combined area, for
+    the styles merge_overlapping_areas allows; otherwise an overlap would be censored twice (a second pass over the
+    first one's result). Keeps the draw order: a merged box takes the place of its group's first box.
+    """
+    by_style: list[list[int]] = []        # indices into boxes, one list per style, in draw order
+    for i, b in enumerate(boxes):
+        for indices in by_style:
+            if boxes[indices[0]].censor_style == b.censor_style:
+                indices.append(i)
+                break
+        else:
+            by_style.append([i])
+
+    placed: list[tuple[int, Box]] = []
+    for indices in by_style:
+        style_boxes = [boxes[i] for i in indices]
+        if len(style_boxes) > 1 and config.merges_overlapping(style_boxes[0].censor_style):
+            placed += [(indices[first], box) for first, box in merge_areas(style_boxes)]
+        else:
+            placed += [(i, boxes[i]) for i in indices]
+    return [box for _, box in sorted(placed, key=lambda item: item[0])]
+
+
 # -------------------------------- apply --------------------------------
 def apply_censor_boxes(image: np.ndarray, boxes: list[Box], config: CensorConfig) -> np.ndarray:
     """
@@ -368,7 +394,7 @@ def apply_censor_boxes(image: np.ndarray, boxes: list[Box], config: CensorConfig
     if inverse or config.force_inverse_censor:
         apply_inverse_censor(image, inverse, config)
 
-    for b in normal:
+    for b in merge_overlapping_areas(normal, config):
         image = draw_censor_box(image, b)
 
     if config.merge_overlapping_borders and len(with_border) > 1:

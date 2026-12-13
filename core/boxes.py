@@ -186,8 +186,8 @@ def build_boxes(detections: dict[str, list[Detection]], stage_order: list[str], 
 
 
 # ---------------------------- merging ----------------------------
-def merge_boxes(boxes: list[Box]) -> list[Box]:
-    """Boxes whose polygons (transitively) intersect are unioned into one."""
+def overlap_groups(boxes: list[Box]) -> list[list[Box]]:
+    """Groups of boxes whose polygons (transitively) intersect."""
     if not boxes:
         return []
     boxes = list(boxes)
@@ -201,20 +201,55 @@ def merge_boxes(boxes: list[Box]) -> list[Box]:
         else:
             merged = [box] + [b for i in hits for b in groups[i]]
             groups = [g for i, g in enumerate(groups) if i not in hits] + [merged]
+    return groups
 
+
+def _union(group: list[Box]) -> Polygon:
+    polygon = group[0].polygon
+    for b in group[1:]:
+        polygon = union_polygons(polygon, b.polygon)
+    return polygon
+
+
+def merge_boxes(boxes: list[Box]) -> list[Box]:
+    """Boxes whose polygons (transitively) intersect are unioned into one (for borders)."""
+    groups = overlap_groups(boxes)
     result = []
     for group in groups:
         if len(group) == 1:
             result.append(group[0])
             continue
-        polygon = group[0].polygon
-        for b in group[1:]:
-            polygon = union_polygons(polygon, b.polygon)
         result.append(replace(
             random.choice(group),
             start=min(b.start for b in group),
             end=max(b.end for b in group),
             score=max(b.score for b in group),
-            polygon=polygon,
+            polygon=_union(group),
         ))
     return result
+
+
+def merge_areas(boxes: list[Box]) -> list[tuple[int, Box]]:
+    """
+    Boxes whose polygons (transitively) intersect, unioned into one, so a style censors the combined area once
+    instead of the overlap twice. The other fields come from the group's highest-scoring box (not a random one: the
+    same frame always gives the same result).
+
+    :return: (index in boxes of the group's first box, the merged box), in that order
+    """
+    order = {id(b): i for i, b in enumerate(boxes)}
+    result = []
+    for group in overlap_groups(boxes):
+        first = min(order[id(b)] for b in group)
+        if len(group) == 1:
+            result.append((first, group[0]))
+            continue
+        group.sort(key=lambda b: order[id(b)])
+        best = max(group, key=lambda b: b.score)
+        result.append((first, replace(
+            best,
+            start=min(b.start for b in group),
+            end=max(b.end for b in group),
+            polygon=_union(group),
+        )))
+    return sorted(result, key=lambda item: item[0])

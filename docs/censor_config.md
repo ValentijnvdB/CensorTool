@@ -69,10 +69,34 @@ feature_overrides:
 | `inverse_censor_style`      | `blur` (31)        | The [style](#censor-styles) used for [inverse censoring](#inverse-censoring): `blur`, `pixel`, `bar` or a `custom` style that has `inverse()`. |
 | `force_inverse_censor`      | `false`            | Apply the inverse censor even when no inverse feature is found (the whole image is censored). |
 | `merge_overlapping_borders` | `false`            | Draw one border around overlapping censored areas instead of one per area. With different colors or thicknesses, one is picked. |
+| `merge_overlapping_areas`   | `{}` (all `true`)  | Per style, whether overlapping areas are censored as one. See [Overlapping areas](#overlapping-areas). |
 | `enable_overlays`           | `true`             | Master switch for [overlays](#overlays). |
 | `enable_watermark`          | `false`            | Add a small "Censored using CensorTool" watermark. |
 | `stickers_dir`              | `./data/stickers`  | Folder with the sticker images. Must be `data/stickers` or one of its subfolders; a relative path is relative to the working directory. |
 | `custom_styles_dir`         | `./data/custom_censor_style` | Folder with [custom censor styles](#custom-censor-styles); a relative path is relative to the working directory. Only from the profile's `censor_config.yml`: the server replaces a value sent by a client. |
+
+## Overlapping areas
+
+Areas are drawn one at a time, from the lowest style priority to the highest (`ai_remove` 0, `blur` 5, `pixel` 10,
+custom styles 15 unless they set their own, `bar` 20, `debug` 100); areas with the same priority are drawn in the
+order they were found. Each area is censored on the image as it is at that moment, so where two areas overlap, the
+second one would censor the overlap a second time: more blur, or a custom style drawn over its own result with
+a visible seam.
+
+To avoid that, overlapping areas with the same style and the same options are merged into one area and censored once.
+The merged area takes its other settings (label, overlay, border, ...) from the area with the highest score. Areas
+with different styles, or the same style with different options (`blur` 15 and `blur` 31), are never merged.
+
+`merge_overlapping_areas` turns this off per style. Styles not listed are merged:
+
+```yaml
+merge_overlapping_areas:
+  blur: false                     # overlapping blur areas are blurred twice, as before
+  "custom, frosted_glass": true   # custom styles are written as in `censortool get censor_styles`
+```
+
+A style that does not exist (a typo, or a custom style that is no longer in `custom_styles_dir`) gives a warning and
+is ignored; so does a value that is not `true` or `false`.
 
 ## Censor box
 
