@@ -6,13 +6,15 @@ from typing import Any, Optional
 
 from PySide6.QtCore import QEasingCurve, QPropertyAnimation, QRectF, QSize, Qt, Signal, Property
 from PySide6.QtGui import QColor, QPainter
-from PySide6.QtWidgets import (QAbstractButton, QColorDialog, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout,
-                               QHBoxLayout, QLabel, QLineEdit, QPushButton, QSpinBox, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractButton, QCheckBox, QColorDialog, QComboBox, QDoubleSpinBox, QFileDialog,
+                               QFormLayout, QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton, QSizePolicy, QSpinBox,
+                               QVBoxLayout, QWidget, QWidgetAction)
 
 from gui import theme
 from gui.model.options import OptionSpec
 
 INT_LIMIT = 2_147_483_647
+TILE_TITLE_PT = 11.5  # QLabel#tileTitle in the theme
 
 
 class ToggleSwitch(QAbstractButton):
@@ -85,7 +87,9 @@ class Tile(QPushButton):
         self.setObjectName('tile')
         self.setCheckable(True)
         self.setCursor(Qt.PointingHandCursor)
-        self.setFixedSize(size)
+        self.base_size = QSize(size)
+        self.setMinimumSize(size)  # a grid FlowLayout makes it larger in a large window
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)  # (a button's height is fixed)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(14, 10, 12, 10)
         layout.setSpacing(2)
@@ -117,8 +121,21 @@ class Tile(QPushButton):
     def title(self) -> str:
         return self._full_title
 
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return QSize(self.base_size)
+
     def showEvent(self, event) -> None:  # noqa: N802 (the font is known once the style sheet applies)
         super().showEvent(event)
+        self._elide_title()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        # the title grows a little with the tile
+        scale = min(self.width() / self.base_size.width(), self.height() / self.base_size.height())
+        points = TILE_TITLE_PT * min(1 + (scale - 1) * 0.6, 1.3)
+        if abs(points - getattr(self, '_title_points', TILE_TITLE_PT)) > 0.05:
+            self._title_points = points
+            self.title_label.setStyleSheet(f"font-size: {points:.1f}pt;")
         self._elide_title()
 
     def add_corner_widget(self, widget: QWidget) -> None:
@@ -203,6 +220,77 @@ class PathEdit(QWidget):
             self.edit.setText(path)
 
 
+class MultiChoiceButton(QPushButton):
+    """
+    Shows the chosen values (by their text) and opens a popup with a checkbox per choice. Values that are chosen
+    but not available (any more) are listed too, so they can be unchecked.
+    """
+    valueChanged = Signal(list)
+
+    def __init__(self, choices: list[str], texts: Optional[dict[str, str]] = None, title: str = '',
+                 empty_hint: str = '', parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        self.choices = list(choices)
+        self.texts = dict(texts or {})
+        self.title = title
+        self.empty_hint = empty_hint
+        self._value: list[str] = []
+        self.setCursor(Qt.PointingHandCursor)
+        self.setStyleSheet('text-align: left;')
+        self.clicked.connect(self._popup)
+        self._update()
+
+    def text_of(self, value: str) -> str:
+        return self.texts.get(value) or value
+
+    def value(self) -> list[str]:
+        return list(self._value)
+
+    def set_value(self, value: list[str]) -> None:
+        self._value = [str(v) for v in (value or [])]
+        self._update()
+
+    def _update(self) -> None:
+        shown = [self.text_of(v) + ('' if v in self.choices else ' (not available)') for v in self._value]
+        self.setText(', '.join(shown) if shown else 'None')
+        if not self.choices and not self._value:
+            self.setEnabled(False)
+            self.setToolTip(self.empty_hint)
+        else:
+            self.setEnabled(True)
+
+    def _popup(self) -> None:
+        menu = QMenu(self)
+        holder = QWidget()
+        layout = QVBoxLayout(holder)
+        layout.setContentsMargins(12, 10, 12, 10)
+        layout.setSpacing(6)
+        if self.title:
+            title = QLabel(self.title)
+            title.setObjectName('muted')
+            title.setWordWrap(True)
+            layout.addWidget(title)
+        options = self.choices + [v for v in self._value if v not in self.choices]
+        for option in options:
+            box = QCheckBox(self.text_of(option) + ('' if option in self.choices else ' (not available)'))
+            box.setChecked(option in self._value)
+            box.toggled.connect(lambda on, option=option: self._toggle(option, on))
+            layout.addWidget(box)
+        action = QWidgetAction(menu)
+        action.setDefaultWidget(holder)
+        menu.addAction(action)
+        menu.exec(self.mapToGlobal(self.rect().bottomLeft()))
+
+    def _toggle(self, option: str, on: bool) -> None:
+        if on and option not in self._value:
+            self._value.append(option)
+        elif not on and option in self._value:
+            self._value.remove(option)
+        self._value.sort(key=lambda v: (v not in self.choices, self.text_of(v).casefold()))
+        self._update()
+        self.valueChanged.emit(self.value())
+
+
 class OptionForm(QWidget):
     """
     A form for a list of OptionSpecs. values() gives the current values; valuesChanged is emitted on every edit
@@ -211,9 +299,16 @@ class OptionForm(QWidget):
     valuesChanged = Signal(str)
 
     def __init__(self, specs: list[OptionSpec], values: Optional[dict[str, Any]] = None,
-                 parent: Optional[QWidget] = None):
+                 parent: Optional[QWidget] = None, choice_texts: Optional[dict[str, dict[str, str]]] = None,
+                 empty_hints: Optional[dict[str, str]] = None):
+        """
+        choice_texts: per key, the text shown for a choice (kinds choice and multichoice); empty_hints: per
+        multichoice key, the tooltip when there is nothing to choose.
+        """
         super().__init__(parent)
         self.specs = list(specs)
+        self.choice_texts = choice_texts or {}
+        self.empty_hints = empty_hints or {}
         self._getters: dict[str, Any] = {}
         self._setters: dict[str, Any] = {}
         self.widgets: dict[str, QWidget] = {}
@@ -225,7 +320,8 @@ class OptionForm(QWidget):
         layout.setFieldGrowthPolicy(QFormLayout.ExpandingFieldsGrow)
         for spec in self.specs:
             widget = self._make(spec)
-            widget.setToolTip(spec.description)
+            if not widget.toolTip():
+                widget.setToolTip(spec.description)
             label = QLabel(spec.label)
             label.setToolTip(spec.description)
             layout.addRow(label, widget)
@@ -263,9 +359,16 @@ class OptionForm(QWidget):
             w.valueChanged.connect(self._changed(key))
             self._getters[key], self._setters[key] = w.value, lambda v, w=w: w.setValue(float(v))
             return w
+        if kind == 'multichoice':
+            w = MultiChoiceButton(list(spec.choices), self.choice_texts.get(key), title=spec.description,
+                                  empty_hint=self.empty_hints.get(key, ''))
+            w.valueChanged.connect(self._changed(key))
+            self._getters[key], self._setters[key] = w.value, w.set_value
+            return w
         if kind == 'choice':
             w = QComboBox()
-            w.addItems([str(c) for c in spec.choices])
+            texts = self.choice_texts.get(key, {})
+            w.addItems([texts.get(c, str(c)) for c in spec.choices])
             w.currentIndexChanged.connect(self._changed(key))
             self._getters[key] = lambda w=w, spec=spec: spec.choices[w.currentIndex()]
             self._setters[key] = lambda v, w=w, spec=spec: w.setCurrentIndex(

@@ -133,7 +133,8 @@ def censor_window(app, profile, configs_dir):
     from gui.censor_window import CensorConfigWindow
     from gui.model import cache, state
     from gui.session import open_session
-    cache.store_labels(profile, configs_dir / profile / 'pipeline.yml', ['face', 'BODY', 'eyes', 'nipple_exposed'])
+    cache.store_labels(profile, configs_dir / profile / 'pipeline.yml',
+                       cache.LabelInfo(['BODY', 'eyes', 'face', 'nipple_exposed'], ['BODY']))
     session, _ = open_session(profile)
     gui_state = state.GuiState()
     window = CensorConfigWindow(session, gui_state, lambda: None)
@@ -253,3 +254,47 @@ def test_loading_drops_settings_that_do_not_belong(configs_dir):
     assert face.border == {'color': [1, 2, 3], 'thickness': 3}
     assert face.overlay_settings['sticker'] == {'probability': 0.5, 'stickers': []}
     assert face.style_settings == {'blur': {'strength': 40}, 'custom, glass': {'radius': 3}}
+
+
+def test_clip_to_offers_the_segmentation_labels_by_name(censor_window):
+    from gui.widgets import MultiChoiceButton
+    w = censor_window
+    w._set_name('BODY', 'Body')
+    w.advanced_collapsed = False
+    w._rebuild_sidebar()
+    button = w.sidebar_scroll.widget().findChild(MultiChoiceButton)
+    assert button.choices == ['BODY'] and button.isEnabled() and button.text() == 'None'
+    button._toggle('BODY', True)
+    assert button.text() == 'Body'
+    assert w.config.features['face'].advanced['clip_to'] == ['BODY']
+    assert w.config.to_censor_config(segmentation=['BODY'])['feature_overrides']['face']['clip_to'] == ['BODY']
+
+
+def test_shape_mask_is_only_offered_for_segmentation_labels(censor_window):
+    from gui.widgets import OptionForm
+    w = censor_window
+    w.advanced_collapsed = False
+    w._rebuild_sidebar()
+
+    def shape_choices():
+        forms = [f for f in w.sidebar_scroll.widget().findChildren(OptionForm) if 'shape' in f.widgets]
+        return [s.choices for s in forms[0].specs if s.key == 'shape'][0]
+
+    assert 'mask' not in shape_choices()       # face
+    w._feature_clicked('BODY')
+    assert 'mask' in shape_choices()
+
+
+def test_no_segmentation_model_disables_clip_to(app, profile, configs_dir):
+    from gui.censor_window import CensorConfigWindow
+    from gui.model import cache, state
+    from gui.session import open_session
+    from gui.widgets import MultiChoiceButton
+    cache.store_labels(profile, configs_dir / profile / 'pipeline.yml', cache.LabelInfo(['face'], []))
+    session, _ = open_session(profile)
+    window = CensorConfigWindow(session, state.GuiState(), lambda: None)
+    window.advanced_collapsed = False
+    window._rebuild_sidebar()
+    button = window.sidebar_scroll.widget().findChild(MultiChoiceButton)
+    assert not button.isEnabled() and 'no segmentation model' in button.toolTip()
+    window.close()

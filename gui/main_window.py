@@ -14,9 +14,12 @@ from gui.model import modes, state as gui_state
 from gui.model.modes import MODES
 from gui.runner import CommandRunner
 from gui.session import ProfileSession, open_session
+from gui.flow_layout import FlowLayout
 from gui.widgets import OptionForm, Tile
 
 LOG_LINES = 3000
+MODE_TILE = QSize(150, 64)
+FORM_MAX_WIDTH = 860  # the smallest size; larger in a wider window
 
 
 def _separator() -> QFrame:
@@ -55,7 +58,7 @@ class MainWindow(QMainWindow):
         root.setSpacing(14)
 
         root.addWidget(self._label('Modes', 'h1'))
-        root.addLayout(self._build_mode_tiles())
+        root.addWidget(self._build_mode_tiles())
         root.addLayout(self._build_profile_row())
         self.profile_error = self._label('', 'error')
         self.profile_error.setWordWrap(True)
@@ -92,21 +95,20 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------ building
 
-    def _build_mode_tiles(self) -> QHBoxLayout:
-        row = QHBoxLayout()
-        row.setSpacing(12)
+    def _build_mode_tiles(self) -> QWidget:
+        box = QWidget()
+        row = FlowLayout(box, spacing=12, item_size=MODE_TILE, max_scale=1.8, max_height_scale=1.35)
         self.mode_group = QButtonGroup(self)
         self.mode_group.setExclusive(True)
         self.mode_tiles: dict[str, Tile] = {}
         for name, spec in MODES.items():
-            tile = Tile(spec.title, size=QSize(150, 64))
+            tile = Tile(spec.title, size=MODE_TILE)
             tile.setToolTip(spec.description)
             tile.clicked.connect(lambda _=False, name=name: self._select_mode(name))
             self.mode_group.addButton(tile)
             self.mode_tiles[name] = tile
             row.addWidget(tile)
-        row.addStretch(1)
-        return row
+        return box
 
     def _build_profile_row(self) -> QHBoxLayout:
         row = QHBoxLayout()
@@ -190,6 +192,7 @@ class MainWindow(QMainWindow):
         holder = QWidget()
         layout = QVBoxLayout(holder)
         layout.setContentsMargins(0, 4, 12, 0)
+        self._forms[name].setMaximumWidth(FORM_MAX_WIDTH)
         layout.addWidget(self._forms[name])
         layout.addStretch(1)
         old = self.form_area.takeWidget()

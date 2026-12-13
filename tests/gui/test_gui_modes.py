@@ -66,11 +66,24 @@ def test_labels_cache_follows_the_pipeline(configs_dir, tmp_path):
     pipeline = tmp_path / 'pipeline.yml'
     pipeline.write_text('models: []\n')
     assert cache.cached_labels('nudity', pipeline) is None
-    cache.store_labels('nudity', pipeline, ['face', 'BODY'])
-    assert cache.cached_labels('nudity', pipeline) == ['face', 'BODY']
+    cache.store_labels('nudity', pipeline, cache.LabelInfo(['BODY', 'face'], ['BODY']))
+    assert cache.cached_labels('nudity', pipeline) == cache.LabelInfo(['BODY', 'face'], ['BODY'])
     pipeline.write_text('models: [x]\n')
     assert cache.cached_labels('nudity', pipeline) is None
 
 
+def test_an_old_cache_without_segmentation_is_read_again(configs_dir, tmp_path):
+    import yaml
+    from gui.model import paths
+    pipeline = tmp_path / 'pipeline.yml'
+    pipeline.write_text('models: []\n')
+    path = paths.cache_file('nudity')
+    path.parent.mkdir(parents=True)
+    path.write_text(yaml.safe_dump({'pipeline_hash': cache.pipeline_hash(pipeline), 'labels': ['face']}))
+    assert cache.cached_labels('nudity', pipeline) is None
+
+
 def test_parse_labels_output():
-    assert cache.parse_labels_output('noise\nALL VALID LABELS:\nBODY\nface\n') == ['BODY', 'face']
+    out = ('[nevermore] Using CPU\n'
+           '{"face": {"model": "nevermore", "segmentation": false}, "BODY": {"model": "people", "segmentation": true}}\n')
+    assert cache.parse_labels_output(out) == cache.LabelInfo(['BODY', 'face'], ['BODY'])

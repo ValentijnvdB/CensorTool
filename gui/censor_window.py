@@ -16,7 +16,7 @@ from gui import theme
 from gui.flow_layout import FlowLayout
 from gui.global_settings import open_global_settings
 from gui.model.censor import COPY_PARTS, FeatureSettings
-from gui.model.options import OVERLAY_TYPES, advanced_options, border_options, overlay_options
+from gui.model.options import OVERLAY_TYPES, OptionSpec, advanced_options, border_options, overlay_options
 from gui.model.state import GuiState
 from gui.session import ProfileSession
 from gui.styles import StyleCatalog, style_title
@@ -25,7 +25,7 @@ from gui.widgets import OptionForm, Tile, ToggleSwitch
 FEATURE_TILE = QSize(200, 72)
 STYLE_TILE = QSize(132, 58)
 EXTRA_TILE = QSize(200, 72)
-SIDEBAR_WIDTH = 330
+SIDEBAR_WIDTH = (320, 460)  # min and max; about 30% of the window in between
 COPY_PART_TITLES = {'style': 'Censor style', 'border': 'Border', 'overlay': 'Overlay', 'inverse': 'Inverse',
                     'advanced': 'Advanced settings'}
 OVERLAY_TITLES = {'sticker': 'Sticker', 'text': 'Text'}
@@ -217,19 +217,19 @@ class CensorConfigWindow(QWidget):
         root.addWidget(self.labels_note)
 
         self.feature_box = QWidget()
-        self.feature_flow = FlowLayout(self.feature_box)
+        self.feature_flow = FlowLayout(self.feature_box, item_size=FEATURE_TILE)
         root.addWidget(self.feature_box)
 
         root.addSpacing(8)
         self.style_header = _label('Censor style', 'h2')
         root.addWidget(self.style_header)
         self.style_box = QWidget()
-        self.style_flow = FlowLayout(self.style_box)
+        self.style_flow = FlowLayout(self.style_box, item_size=STYLE_TILE)
         root.addWidget(self.style_box)
 
         root.addSpacing(8)
-        extras = QHBoxLayout()
-        extras.setSpacing(12)
+        extras_box = QWidget()
+        extras = FlowLayout(extras_box, item_size=EXTRA_TILE)  # the same size as the feature tiles
         self.border_tile = SwitchTile('Border', EXTRA_TILE, checkable=False)
         self.border_tile.switched.connect(lambda on: self._set_extra('border_enabled', on))
         self.border_tile.clicked.connect(lambda: self.border_tile.switch.toggle())
@@ -243,15 +243,14 @@ class CensorConfigWindow(QWidget):
         self.inverse_tile.clicked.connect(lambda: self.inverse_tile.switch.toggle())
         for tile in (self.border_tile, self.overlay_tile, self.inverse_tile):
             extras.addWidget(tile)
-        extras.addStretch(1)
-        root.addLayout(extras)
+        root.addWidget(extras_box)
         root.addStretch(1)
         scroll.setWidget(page)
         return scroll
 
     def _build_sidebar(self) -> QWidget:
         self.sidebar = QFrame()
-        self.sidebar.setFixedWidth(SIDEBAR_WIDTH)
+        self.sidebar.setFixedWidth(SIDEBAR_WIDTH[0])
         self.sidebar.setStyleSheet(f"QFrame#sidebar {{ background: {theme.SURFACE};"
                                    f" border-left: 1px solid {theme.BORDER}; }}")
         self.sidebar.setObjectName('sidebar')
@@ -551,11 +550,35 @@ class CensorConfigWindow(QWidget):
 
         advanced = Section('Advanced', collapsible=True, collapsed=self.advanced_collapsed)
         advanced.header.clicked.connect(lambda: setattr(self, 'advanced_collapsed', advanced.body.isHidden()))
-        advanced_form = OptionForm(advanced_options(), feature.advanced)
+        specs, texts, hints = self._advanced_specs(label)
+        advanced_form = OptionForm(specs, feature.advanced, choice_texts=texts, empty_hints=hints)
         advanced_form.valuesChanged.connect(lambda _k, f=advanced_form: self._set_advanced(label, f.values()))
         advanced.add(advanced_form)
         layout.addWidget(advanced)
         layout.addStretch(1)
+
+    def _advanced_specs(self, label: str) -> tuple[list[OptionSpec], dict, dict]:
+        """
+        The Advanced settings of a feature. clip_to lists the labels of segmentation models (the only ones that
+        have outlines to clip to), shown by their names; shape mask only for a segmentation label itself.
+        """
+        segmentation = self.session.segmentation_labels
+        specs = []
+        for spec in advanced_options():
+            if spec.key == 'clip_to':
+                choices = sorted(segmentation or [], key=lambda l: self.config.display_name(l).casefold())
+                spec = OptionSpec('clip_to', 'multichoice', [], label='Clip to', choices=tuple(choices),
+                                  description='Clip the censored area to the outline of:')
+            elif spec.key == 'shape' and segmentation is not None and label not in segmentation:
+                spec = OptionSpec(**{**spec.__dict__, 'choices': tuple(c for c in spec.choices if c != 'mask')})
+            specs.append(spec)
+        texts = {'clip_to': {l: self.config.display_name(l) for l in self.config.features}}
+        if segmentation is None:
+            hint = 'The labels are still being read from the models.'
+        else:
+            hint = ("This profile has no segmentation model (e.g. BODY, see the profile's pipeline.yml), so there "
+                    "is no outline to clip to.")
+        return specs, texts, {'clip_to': hint}
 
     def _set_style_settings(self, label: str, values: dict) -> None:
         feature = self.config.features[label]
@@ -659,6 +682,10 @@ class CensorConfigWindow(QWidget):
             self._load_catalog()
             self._rebuild_style_tiles()
             self._update_selection()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self.sidebar.setFixedWidth(max(SIDEBAR_WIDTH[0], min(int(self.width() * 0.3), SIDEBAR_WIDTH[1])))
 
     def closeEvent(self, event) -> None:  # noqa: N802
         self._cancel_copy()

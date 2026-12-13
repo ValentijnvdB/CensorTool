@@ -18,7 +18,7 @@ SAVE_DELAY_MS = 200  # edits within this time are written together
 class ProfileSession(QObject):
     """
     Loads (or creates) the GUI censor config of a profile and writes it, plus the censor config generated from
-    it, shortly after each change. The labels come from the cache, or from `main.py get labels` in the
+    it, shortly after each change. The labels come from the cache, or from `main.py get label_models` in the
     background (labelsLoaded / labelsFailed).
     """
     labelsLoaded = Signal()
@@ -30,7 +30,9 @@ class ProfileSession(QObject):
         super().__init__(parent)
         self.profile = profile
         self.config_file, self.profile_censor_config, self.pipeline_file = resolve_profile_files(profile)
-        self.labels: Optional[list[str]] = cache.cached_labels(profile, self.pipeline_file)
+        info = cache.cached_labels(profile, self.pipeline_file)
+        self.labels: Optional[list[str]] = info.labels if info else None
+        self.segmentation_labels: Optional[list[str]] = info.segmentation if info else None  # clip_to targets
 
         config = censor.load(profile)
         if config is None:
@@ -62,7 +64,7 @@ class ProfileSession(QObject):
     def save_now(self) -> None:
         if hasattr(self, '_save_timer'):
             self._save_timer.stop()
-        censor.save(self.profile, self.config, self.labels)
+        censor.save(self.profile, self.config, self.labels, self.segmentation_labels)
         self.saved.emit()
 
     def flush(self) -> None:
@@ -96,15 +98,15 @@ class ProfileSession(QObject):
         text = '\n'.join(self._labels_output)
         try:
             if code != 0:
-                raise ValueError(f"get labels failed (exit code {code})")
-            labels = cache.parse_labels_output(text)
+                raise ValueError(f"get label_models failed (exit code {code})")
+            info = cache.parse_labels_output(text)
         except ValueError as e:
             tail = '\n'.join(self._labels_log[-8:])
             self.labelsFailed.emit(f"{e}\n{tail}".strip())
             return
-        self.labels = labels
-        cache.store_labels(self.profile, self.pipeline_file, labels)
-        self.config.sync_labels(labels)
+        self.labels, self.segmentation_labels = info.labels, info.segmentation
+        cache.store_labels(self.profile, self.pipeline_file, info)
+        self.config.sync_labels(info.labels)
         self.save_now()
         self.labelsLoaded.emit()
         self.changed.emit()

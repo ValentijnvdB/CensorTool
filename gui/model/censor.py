@@ -95,8 +95,12 @@ class FeatureSettings:
     def current_overlay_settings(self) -> dict[str, Any]:
         return self.overlay_settings[self.overlay_type]
 
-    def censor_box(self) -> dict[str, Any]:
-        """This feature as a censor box of a censor config."""
+    def censor_box(self, segmentation: Optional[set[str]] = None, is_segmentation: bool = True) -> dict[str, Any]:
+        """
+        This feature as a censor box of a censor config. With segmentation (the labels of segmentation models),
+        clip_to targets that are not one of them are left out, and shape mask becomes default for a feature that
+        is not one itself (is_segmentation): both would make every image fail.
+        """
         box: dict[str, Any] = {
             'censor_style': censor_style_dict(self.style, self.current_style_settings()),
             'border': copy.deepcopy(self.border) if self.border_enabled else None,
@@ -105,8 +109,12 @@ class FeatureSettings:
             'inverse': self.inverse,
         }
         for key, value in self.advanced.items():
-            if key == 'clip_to' and not value:
-                continue
+            if key == 'clip_to':
+                value = [t for t in value if segmentation is None or t in segmentation]
+                if not value:
+                    continue
+            if key == 'shape' and value == 'mask' and not is_segmentation:
+                value = 'default'
             box[key] = copy.deepcopy(value)
         return box
 
@@ -221,12 +229,15 @@ class GuiCensorConfig:
 
     # -------------------------------------------------------- output
 
-    def to_censor_config(self, labels: Optional[Iterable[str]] = None) -> dict[str, Any]:
+    def to_censor_config(self, labels: Optional[Iterable[str]] = None,
+                         segmentation: Optional[Iterable[str]] = None) -> dict[str, Any]:
         """
         The censor config for the modes. With labels (the models' labels), enabled features the models do not
-        have are left out, so the backend does not warn about them.
+        have are left out, so the backend does not warn about them. With segmentation (the labels of segmentation
+        models), settings that need one are left out where they cannot work (see FeatureSettings.censor_box).
         """
         known = set(labels) if labels is not None else None
+        seg = set(segmentation) if segmentation is not None else None
         enabled = [label for label, f in self.features.items()
                    if f.enabled and (known is None or label in known)]
         enabled.sort()
@@ -234,7 +245,8 @@ class GuiCensorConfig:
         config: dict[str, Any] = {
             'features_to_censor': enabled,
             'default_censor_config': FeatureSettings().censor_box(),
-            'feature_overrides': {label: self.features[label].censor_box() for label in enabled},
+            'feature_overrides': {label: self.features[label].censor_box(seg, seg is None or label in seg)
+                                  for label in enabled},
             'inverse_censor_style': censor_style_dict(g.inverse_style, g.inverse_style_settings[g.inverse_style]),
             'force_inverse_censor': g.force_inverse_censor,
             'merge_overlapping_borders': g.merge_overlapping_borders,
@@ -388,12 +400,13 @@ def load(profile: str) -> Optional[GuiCensorConfig]:
     return GuiCensorConfig.from_dict(read_yaml_dict(path))
 
 
-def save(profile: str, config: GuiCensorConfig, labels: Optional[Iterable[str]] = None) -> Path:
+def save(profile: str, config: GuiCensorConfig, labels: Optional[Iterable[str]] = None,
+         segmentation: Optional[Iterable[str]] = None) -> Path:
     """
     Save the GUI config and write the censor config generated from it. Both writes are atomic. Returns the
     generated censor config's path (for --censor-config).
     """
     write_yaml(paths.gui_censor_file(profile), config.to_dict())
     path = paths.censor_config_file(profile)
-    write_yaml(path, config.to_censor_config(labels), header=GENERATED_HEADER)
+    write_yaml(path, config.to_censor_config(labels, segmentation), header=GENERATED_HEADER)
     return path

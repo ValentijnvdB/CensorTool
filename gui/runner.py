@@ -1,4 +1,4 @@
-"""Running CensorTool commands (a mode, or `get labels`) as child processes."""
+"""Running CensorTool commands (a mode, or `get label_models`) as child processes."""
 from __future__ import annotations
 
 import os

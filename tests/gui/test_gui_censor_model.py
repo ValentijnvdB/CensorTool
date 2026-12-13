@@ -171,3 +171,15 @@ def test_inverse_style_is_written_and_remembered():
     assert config.to_censor_config()['inverse_censor_style'] == {'type': 'pixel', 'factor': 20}
     config.select_inverse_style('blur')
     assert config.globals.inverse_style_settings['blur'] == {'strength': 51}
+
+
+def test_clip_to_and_mask_that_cannot_work_are_left_out():
+    config = new_config(['face', 'BODY'], enabled=['face', 'BODY'])
+    config.features['face'].advanced.update(clip_to=['BODY', 'typo', 'face'], shape='mask')
+    config.features['BODY'].advanced.update(shape='mask')
+    overrides = config.to_censor_config(['face', 'BODY'], segmentation=['BODY'])['feature_overrides']
+    assert overrides['face']['clip_to'] == ['BODY']
+    assert overrides['face']['shape'] == 'default'
+    assert overrides['BODY']['shape'] == 'mask'
+    # without knowing the segmentation labels, nothing is changed
+    assert config.to_censor_config()['feature_overrides']['face']['clip_to'] == ['BODY', 'typo', 'face']
