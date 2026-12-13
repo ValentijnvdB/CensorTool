@@ -89,6 +89,7 @@ class Tile(QPushButton):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(14, 10, 12, 10)
         layout.setSpacing(2)
+        self._full_title = title
         self.title_label = QLabel(title)
         self.title_label.setObjectName('tileTitle')
         self.title_label.setAttribute(Qt.WA_TransparentForMouseEvents)
@@ -105,10 +106,33 @@ class Tile(QPushButton):
         layout.addLayout(self.bottom)
 
     def set_title(self, title: str) -> None:
-        self.title_label.setText(title)
+        self._full_title = title
+        self._elide_title()
+
+    def _elide_title(self) -> None:
+        width = self.width() - 26
+        metrics = self.title_label.fontMetrics()
+        self.title_label.setText(metrics.elidedText(self._full_title, Qt.ElideRight, max(width, 20)))
+
+    def title(self) -> str:
+        return self._full_title
+
+    def showEvent(self, event) -> None:  # noqa: N802 (the font is known once the style sheet applies)
+        super().showEvent(event)
+        self._elide_title()
 
     def add_corner_widget(self, widget: QWidget) -> None:
         self.bottom.addWidget(widget)
+
+    def set_off(self, off: bool) -> None:
+        """Show the tile as switched off (grey), see the theme."""
+        if self.property('off') == off:
+            return
+        self.setProperty('off', off)
+        for widget in (self, self.title_label):
+            widget.style().unpolish(widget)
+            widget.style().polish(widget)
+        self.update()
 
 
 class ColorButton(QPushButton):

@@ -41,6 +41,7 @@ class MainWindow(QMainWindow):
         self.running_mode: Optional[str] = None
         self._close_after_stop = False
         self._forms: dict[str, OptionForm] = {}
+        self.censor_window = None
 
         self._save_state_timer = QTimer(self)
         self._save_state_timer.setSingleShot(True)
@@ -121,8 +122,9 @@ class MainWindow(QMainWindow):
         row.addWidget(self.profile_settings_button)
         row.addStretch(1)
         self.censor_config_button = QPushButton('Censor config')
-        self.censor_config_button.setEnabled(False)
-        self.censor_config_button.setToolTip('Not available yet.')
+        self.censor_config_button.setToolTip('What is censored and how. Changes apply right away to a running '
+                                             'realtime mode.')
+        self.censor_config_button.clicked.connect(self._open_censor_config)
         row.addWidget(self.censor_config_button)
         return row
 
@@ -239,7 +241,23 @@ class MainWindow(QMainWindow):
             self.profile_error.hide()
             self.state.profile = profile
             self._schedule_state_save()
+            if self.censor_window is not None:
+                self.censor_window.set_session(self.session)
+        if self.session is None and self.censor_window is not None:
+            self.censor_window.close()
         self._update_controls()
+
+    def _open_censor_config(self) -> None:
+        if self.session is None:
+            return
+        if self.censor_window is None:
+            from gui.censor_window import CensorConfigWindow
+            self.censor_window = CensorConfigWindow(self.session, self.state, self._schedule_state_save)
+            self.censor_window.setAttribute(Qt.WA_DeleteOnClose)
+            self.censor_window.destroyed.connect(lambda: setattr(self, 'censor_window', None))
+        self.censor_window.show()
+        self.censor_window.raise_()
+        self.censor_window.activateWindow()
 
     def _show_profile_error(self, message: str) -> None:
         self.profile_error.setText(message)
@@ -318,6 +336,7 @@ class MainWindow(QMainWindow):
         for form in self._forms.values():
             form.setEnabled(not running)
         self.start_button.setEnabled(running or self.session is not None)
+        self.censor_config_button.setEnabled(self.session is not None)
         if running:
             stop_text = 'Cancel' if MODES[self.running_mode].progress else 'Stop'
             self.start_button.setText(stop_text)
@@ -357,6 +376,8 @@ class MainWindow(QMainWindow):
                 self.status.setText('Stopping…')
             event.ignore()  # closes when the mode has stopped
             return
+        if self.censor_window is not None:
+            self.censor_window.close()
         if self.session is not None:
             self.session.stop()
         self._save_state()

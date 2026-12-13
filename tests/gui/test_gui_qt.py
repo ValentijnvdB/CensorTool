@@ -126,3 +126,130 @@ def test_main_window_checks_settings_before_starting(app, profile, tmp_path):
     window.close()
     from gui.model import state
     assert state.load().mode == 'http' and state.load().profile == profile
+
+
+@pytest.fixture
+def censor_window(app, profile, configs_dir):
+    from gui.censor_window import CensorConfigWindow
+    from gui.model import cache, state
+    from gui.session import open_session
+    cache.store_labels(profile, configs_dir / profile / 'pipeline.yml', ['face', 'BODY', 'eyes', 'nipple_exposed'])
+    session, _ = open_session(profile)
+    gui_state = state.GuiState()
+    window = CensorConfigWindow(session, gui_state, lambda: None)
+    yield window
+    window.close()
+
+
+def test_censor_window_shows_enabled_features_first(censor_window):
+    w = censor_window
+    assert w.order == ['face', 'BODY', 'eyes', 'nipple_exposed']
+    assert w.selected == 'face'
+    assert w.style_tiles['blur'].isChecked()
+
+
+def test_censor_window_edits_are_saved(censor_window):
+    from gui.model import censor
+    w = censor_window
+    w._feature_clicked('eyes')
+    w.feature_tiles['eyes'].switch.toggle()
+    w._style_clicked('bar')
+    w.border_tile.switch.toggle()
+    w.session.flush()
+    saved = censor.load(w.session.profile)
+    assert saved.features['eyes'].enabled and saved.features['eyes'].style == 'bar'
+    assert saved.features['eyes'].border_enabled
+    generated = censor.load(w.session.profile).to_censor_config()
+    assert 'eyes' in generated['features_to_censor']
+
+
+def test_censor_window_sorts_only_on_refresh(censor_window):
+    w = censor_window
+    w.feature_tiles['nipple_exposed'].switch.toggle()
+    assert w.order[-1] == 'nipple_exposed'  # not moved yet
+    w._refresh_order()
+    assert w.order[:2] == ['face', 'nipple_exposed']
+
+
+def test_censor_window_hide_disabled(censor_window):
+    w = censor_window
+    w.hide_button.setChecked(True)
+    assert w.order == ['face'] and w.state.hide_disabled
+
+
+def test_censor_window_copy_flow(censor_window):
+    w = censor_window
+    w._style_clicked('pixel')                 # face: pixel
+    w.state.copy_parts = ['style']
+    w.copy_button.click()                     # start copying from face
+    assert w.copy_source == 'face' and w.banner.isVisibleTo(w)
+    w._feature_clicked('BODY')
+    assert w.copy_source is None and not w.banner.isVisibleTo(w)
+    assert w.config.features['BODY'].style == 'pixel' and w.selected == 'BODY'
+    w.copy_button.click()                     # start, then cancel with a second click
+    w.copy_button.click()
+    assert w.copy_source is None
+    w.copy_button.click()
+    w._cancel_copy()                          # Esc
+    w._feature_clicked('eyes')
+    assert w.config.features['eyes'].style == 'blur'
+
+
+def test_censor_window_rename(censor_window):
+    w = censor_window
+    w._set_name('face', 'Face')
+    assert w.feature_tiles['face'].title() == 'Face'
+    w._set_name('face', None)
+    assert w.feature_tiles['face'].title() == 'face'
+
+
+def _sidebar_forms(window):
+    from gui.widgets import OptionForm
+    return {tuple(form.widgets): form for form in window.sidebar_scroll.widget().findChildren(OptionForm)}
+
+
+def test_sidebar_border_overlay_and_advanced_edits_go_to_the_right_settings(censor_window):
+    w = censor_window
+    w.border_tile.switch.toggle()
+    w.overlay_tile.switch.toggle()
+    forms = _sidebar_forms(w)
+    forms[('color', 'thickness')].widgets['thickness'].setValue(5)
+    forms[('probability', 'stickers')].widgets['stickers'].setText('plants, cats')
+    forms[('min_probability', 'width_area_safety', 'height_area_safety', 'time_safety', 'shape',
+           'clip_to')].widgets['min_probability'].setValue(0.6)
+
+    face = w.config.features['face']
+    assert face.border == {'color': [0, 0, 0], 'thickness': 5}
+    assert face.overlay_settings['sticker'] == {'probability': 1.0, 'stickers': ['plants', 'cats']}
+    assert face.advanced['min_probability'] == 0.6
+    box = w.config.to_censor_config()['feature_overrides']['face']
+    assert box['border'] == {'color': [0, 0, 0], 'thickness': 5}
+    assert box['overlay']['stickers'] == ['plants', 'cats']
+
+
+def test_global_inverse_style_settings_are_edited(censor_window):
+    from gui.widgets import OptionForm
+    w = censor_window
+    w._open_global_settings()
+    dialog = w._global_dialog
+    assert isinstance(dialog.inverse_form, OptionForm)
+    dialog.inverse_form.widgets['strength'].setValue(77)
+    assert w.config.to_censor_config()['inverse_censor_style'] == {'type': 'blur', 'strength': 77}
+    dialog.close()
+
+
+def test_loading_drops_settings_that_do_not_belong(configs_dir):
+    import yaml
+    from gui.model import censor, paths
+    path = paths.gui_censor_file('test')
+    path.parent.mkdir(parents=True)
+    advanced = {'min_probability': 0.3, 'shape': 'default'}
+    path.write_text(yaml.safe_dump({'features': {'face': {
+        'border': {'color': [1, 2, 3], 'thickness': 3, **advanced},
+        'overlay_settings': {'sticker': {'probability': 0.5, **advanced}},
+        'style_settings': {'blur': {'strength': 40, **advanced}, 'custom, glass': {'radius': 3}},
+    }}}))
+    face = censor.load('test').features['face']
+    assert face.border == {'color': [1, 2, 3], 'thickness': 3}
+    assert face.overlay_settings['sticker'] == {'probability': 0.5, 'stickers': []}
+    assert face.style_settings == {'blur': {'strength': 40}, 'custom, glass': {'radius': 3}}

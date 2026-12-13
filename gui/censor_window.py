@@ -1,0 +1,667 @@
+"""
+The censor config window: feature tiles (on/off, select), the selected feature's censor style, border, overlay and
+inverse, and a sidebar with their settings. Every change is saved shortly after, so a running realtime mode
+picks it up.
+"""
+from __future__ import annotations
+
+from typing import Callable, Optional
+
+from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QFrame, QHBoxLayout, QInputDialog, QLabel, QMenu, QPushButton,
+                               QScrollArea, QVBoxLayout, QWidget, QWidgetAction)
+
+from gui import theme
+from gui.flow_layout import FlowLayout
+from gui.global_settings import open_global_settings
+from gui.model.censor import COPY_PARTS, FeatureSettings
+from gui.model.options import OVERLAY_TYPES, advanced_options, border_options, overlay_options
+from gui.model.state import GuiState
+from gui.session import ProfileSession
+from gui.styles import StyleCatalog, style_title
+from gui.widgets import OptionForm, Tile, ToggleSwitch
+
+FEATURE_TILE = QSize(200, 72)
+STYLE_TILE = QSize(132, 58)
+EXTRA_TILE = QSize(200, 72)
+SIDEBAR_WIDTH = 330
+COPY_PART_TITLES = {'style': 'Censor style', 'border': 'Border', 'overlay': 'Overlay', 'inverse': 'Inverse',
+                    'advanced': 'Advanced settings'}
+OVERLAY_TITLES = {'sticker': 'Sticker', 'text': 'Text'}
+
+
+def _rgb(color) -> str:
+    r, g, b = (list(color) + [0, 0, 0])[:3]
+    return f"rgb({int(r)},{int(g)},{int(b)})"
+
+
+def _label(text: str, name: str) -> QLabel:
+    label = QLabel(text)
+    label.setObjectName(name)
+    return label
+
+
+class SwitchTile(Tile):
+    """A tile with an on/off switch in its corner."""
+    switched = Signal(bool)
+
+    def __init__(self, title: str, size: QSize, checkable: bool = True):
+        super().__init__(title, size=size)
+        self.setCheckable(checkable)
+        self.switch = ToggleSwitch()
+        self.switch.toggled.connect(lambda on: self.set_off(not on))
+        self.switch.toggled.connect(self.switched)
+        self.add_corner_widget(self.switch)
+        self.set_off(True)
+
+    def set_on(self, on: bool) -> None:
+        self.switch.blockSignals(True)
+        self.switch.setChecked(on)
+        self.switch.blockSignals(False)
+        self.set_off(not on)
+
+
+class FeatureTile(SwitchTile):
+    renameRequested = Signal()
+    resetNameRequested = Signal()
+
+    def __init__(self, label: str):
+        super().__init__(label, FEATURE_TILE)
+        self.label = label
+        self.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.customContextMenuRequested.connect(self._menu)
+
+    def update_from(self, feature: FeatureSettings, shown_name: str) -> None:
+        self.set_title(shown_name)
+        self.setToolTip(shown_name if shown_name == self.label else f"{shown_name} ({self.label})")
+        self.set_on(feature.enabled)
+
+    def _menu(self, pos) -> None:
+        menu = QMenu(self)
+        menu.addAction('Rename…', self.renameRequested.emit)
+        if self.title() != self.label:
+            menu.addAction('Show the label again', self.resetNameRequested.emit)
+        menu.exec(self.mapToGlobal(pos))
+
+
+class Section(QWidget):
+    """A titled part of the sidebar; collapsible ones show ▸/▾ in their header."""
+
+    def __init__(self, title: str, collapsible: bool = False, collapsed: bool = False):
+        super().__init__()
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 6, 0, 6)
+        layout.setSpacing(8)
+        self.title = title
+        self.collapsible = collapsible
+        if collapsible:
+            self.header = QPushButton()
+            self.header.setObjectName('flat')
+            self.header.setCursor(Qt.PointingHandCursor)
+            self.header.setStyleSheet('font-size: 11.5pt; font-weight: 600; text-align: left; padding-left: 0;')
+            self.header.clicked.connect(self.toggle)
+        else:
+            self.header = _label(title, 'h2')
+        layout.addWidget(self.header)
+        self.body = QWidget()
+        self.body_layout = QVBoxLayout(self.body)
+        self.body_layout.setContentsMargins(0, 0, 0, 0)
+        self.body_layout.setSpacing(8)
+        layout.addWidget(self.body)
+        self.set_collapsed(collapsed)
+
+    def set_collapsed(self, collapsed: bool) -> None:
+        self.body.setVisible(not collapsed)
+        if self.collapsible:
+            self.header.setText(('▸ ' if collapsed else '▾ ') + self.title)
+
+    def toggle(self) -> None:
+        self.set_collapsed(not self.body.isHidden())
+
+    def add(self, widget: QWidget) -> None:
+        self.body_layout.addWidget(widget)
+
+
+class CensorConfigWindow(QWidget):
+    def __init__(self, session: ProfileSession, state: GuiState, save_state: Callable[[], None],
+                 parent: Optional[QWidget] = None):
+        super().__init__(parent, Qt.Window)
+        self.setObjectName('page')
+        self.setAttribute(Qt.WA_StyledBackground)
+        self.resize(1080, 780)
+        self.state = state
+        self.save_state = save_state
+        self.session: Optional[ProfileSession] = None
+        self.catalog: Optional[StyleCatalog] = None
+        self.selected: Optional[str] = None
+        self.copy_source: Optional[str] = None
+        self.order: list[str] = []
+        self.feature_tiles: dict[str, FeatureTile] = {}
+        self.style_tiles: dict[str, Tile] = {}
+        self.advanced_collapsed = True
+        self._global_dialog = None
+
+        outer = QHBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        outer.addWidget(self._build_main(), 1)
+        outer.addWidget(self._build_sidebar())
+        self.expand_button = QPushButton('⇤')
+        self.expand_button.setObjectName('flat')
+        self.expand_button.setToolTip('Show the settings')
+        self.expand_button.setFixedWidth(34)
+        self.expand_button.clicked.connect(lambda: self._set_sidebar_collapsed(False))
+        outer.addWidget(self.expand_button, 0, Qt.AlignTop)
+        self._set_sidebar_collapsed(state.sidebar_collapsed, save=False)
+
+        QShortcut(QKeySequence(Qt.Key_Escape), self, activated=self._cancel_copy)
+        self.set_session(session)
+
+    # ------------------------------------------------------------ building
+
+    def _build_main(self) -> QWidget:
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        page = QWidget()
+        page.setObjectName('page')
+        root = QVBoxLayout(page)
+        root.setContentsMargins(28, 22, 22, 22)
+        root.setSpacing(12)
+
+        header = QHBoxLayout()
+        header.addWidget(_label('Features', 'h1'))
+        header.addStretch(1)
+        self.copy_button = QPushButton('Copy')
+        self.copy_button.setCheckable(True)
+        self.copy_button.setToolTip('Copy the selected feature\'s settings to another feature.\n'
+                                    'Right-click to choose what is copied.')
+        self.copy_button.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.copy_button.customContextMenuRequested.connect(self._copy_menu)
+        self.copy_button.clicked.connect(self._copy_clicked)
+        header.addWidget(self.copy_button)
+        refresh = QPushButton('Refresh')
+        refresh.setToolTip('Sort the features: enabled first, then by name.')
+        refresh.clicked.connect(self._refresh_order)
+        header.addWidget(refresh)
+        self.hide_button = QPushButton('Hide disabled')
+        self.hide_button.setCheckable(True)
+        self.hide_button.setChecked(self.state.hide_disabled)
+        self.hide_button.toggled.connect(self._hide_toggled)
+        header.addWidget(self.hide_button)
+        gear = QPushButton('⚙')
+        gear.setToolTip('Global settings: inverse censoring, overlapping areas, watermark, folders.')
+        gear.setFixedWidth(40)
+        gear.clicked.connect(self._open_global_settings)
+        header.addWidget(gear)
+        root.addLayout(header)
+
+        self.banner = QFrame()
+        self.banner.setObjectName('banner')
+        banner_layout = QHBoxLayout(self.banner)
+        banner_layout.setContentsMargins(14, 8, 8, 8)
+        self.banner_text = QLabel()
+        self.banner_text.setWordWrap(True)
+        self.banner_text.setStyleSheet('background: transparent;')
+        banner_layout.addWidget(self.banner_text, 1)
+        cancel = QPushButton('Cancel')
+        cancel.clicked.connect(self._cancel_copy)
+        banner_layout.addWidget(cancel)
+        self.banner.hide()
+        root.addWidget(self.banner)
+
+        self.labels_note = _label('', 'muted')
+        self.labels_note.setWordWrap(True)
+        self.labels_note.hide()
+        root.addWidget(self.labels_note)
+
+        self.feature_box = QWidget()
+        self.feature_flow = FlowLayout(self.feature_box)
+        root.addWidget(self.feature_box)
+
+        root.addSpacing(8)
+        self.style_header = _label('Censor style', 'h2')
+        root.addWidget(self.style_header)
+        self.style_box = QWidget()
+        self.style_flow = FlowLayout(self.style_box)
+        root.addWidget(self.style_box)
+
+        root.addSpacing(8)
+        extras = QHBoxLayout()
+        extras.setSpacing(12)
+        self.border_tile = SwitchTile('Border', EXTRA_TILE, checkable=False)
+        self.border_tile.switched.connect(lambda on: self._set_extra('border_enabled', on))
+        self.border_tile.clicked.connect(lambda: self.border_tile.switch.toggle())
+        self.overlay_tile = SwitchTile('Overlay', EXTRA_TILE, checkable=False)
+        self.overlay_tile.switched.connect(lambda on: self._set_extra('overlay_enabled', on))
+        self.overlay_tile.clicked.connect(lambda: self.overlay_tile.switch.toggle())
+        self.inverse_tile = SwitchTile('Inverse', EXTRA_TILE, checkable=False)
+        self.inverse_tile.setToolTip('Keep this feature visible and censor everything else\n'
+                                     '(with the inverse style from the global settings).')
+        self.inverse_tile.switched.connect(lambda on: self._set_extra('inverse', on))
+        self.inverse_tile.clicked.connect(lambda: self.inverse_tile.switch.toggle())
+        for tile in (self.border_tile, self.overlay_tile, self.inverse_tile):
+            extras.addWidget(tile)
+        extras.addStretch(1)
+        root.addLayout(extras)
+        root.addStretch(1)
+        scroll.setWidget(page)
+        return scroll
+
+    def _build_sidebar(self) -> QWidget:
+        self.sidebar = QFrame()
+        self.sidebar.setFixedWidth(SIDEBAR_WIDTH)
+        self.sidebar.setStyleSheet(f"QFrame#sidebar {{ background: {theme.SURFACE};"
+                                   f" border-left: 1px solid {theme.BORDER}; }}")
+        self.sidebar.setObjectName('sidebar')
+        layout = QVBoxLayout(self.sidebar)
+        layout.setContentsMargins(0, 10, 0, 0)
+        layout.setSpacing(0)
+        top = QHBoxLayout()
+        top.setContentsMargins(12, 0, 12, 0)
+        collapse = QPushButton('⇥')
+        collapse.setObjectName('flat')
+        collapse.setToolTip('Hide the settings')
+        collapse.clicked.connect(lambda: self._set_sidebar_collapsed(True))
+        top.addWidget(collapse)
+        top.addStretch(1)
+        layout.addLayout(top)
+        self.sidebar_scroll = QScrollArea()
+        self.sidebar_scroll.setWidgetResizable(True)
+        self.sidebar_scroll.setFrameShape(QFrame.NoFrame)
+        layout.addWidget(self.sidebar_scroll, 1)
+        return self.sidebar
+
+    def _set_sidebar_collapsed(self, collapsed: bool, save: bool = True) -> None:
+        self.sidebar.setVisible(not collapsed)
+        self.expand_button.setVisible(collapsed)
+        if save:
+            self.state.sidebar_collapsed = collapsed
+            self.save_state()
+
+    # ------------------------------------------------------------ session
+
+    def set_session(self, session: ProfileSession) -> None:
+        """Show another profile's settings (also used when the labels have been loaded)."""
+        if self.session is not session:
+            if self.session is not None:
+                self.session.changed.disconnect(self._session_changed)
+                self.session.labelsFailed.disconnect(self._labels_failed)
+            self.session = session
+            session.changed.connect(self._session_changed)
+            session.labelsFailed.connect(self._labels_failed)
+            self.selected = None
+            self._cancel_copy()
+        self.setWindowTitle(f"Censor config: {session.profile}")
+        self._load_catalog()
+        session.load_labels()
+        self._session_changed()
+
+    def _load_catalog(self) -> None:
+        try:
+            styles = self.session.censor_styles()
+        except (OSError, ValueError) as e:
+            styles = ['blur', 'pixel', 'bar']
+            self.labels_note.setText(f"Could not list the custom styles: {e}")
+            self.labels_note.show()
+        self.catalog = StyleCatalog(styles, self.session.config.globals.styles_dir())
+
+    def _session_changed(self) -> None:
+        session = self.session
+        if session.labels is None:
+            self.labels_note.setText('Reading the labels from the models… The features of the profile are shown '
+                                     'until then.' if session.labels_loading() else '')
+            self.labels_note.setVisible(session.labels_loading())
+        else:
+            self.labels_note.hide()
+        self._refresh_order()
+        self._rebuild_style_tiles()
+        if self.selected not in self.session.config.features:
+            self.selected = self.order[0] if self.order else None
+        self._update_selection()
+
+    def _labels_failed(self, message: str) -> None:
+        self.labels_note.setText(f"Could not read the labels from the models:\n{message}")
+        self.labels_note.show()
+
+    @property
+    def config(self):
+        return self.session.config
+
+    def _changed(self) -> None:
+        self.session.schedule_save()
+
+    # ------------------------------------------------------------ features
+
+    def _visible_labels(self) -> list[str]:
+        labels = [label for label in self.config.features
+                  if self.session.labels is None or label in self.session.labels
+                  or self.config.features[label].enabled]
+        return labels
+
+    def _refresh_order(self) -> None:
+        """Sort the tiles (enabled first, then by name) and apply Hide disabled."""
+        self.order = self.config.sorted_labels(self._visible_labels(), hide_disabled=self.state.hide_disabled)
+        self._layout_feature_tiles()
+
+    def _layout_feature_tiles(self) -> None:
+        self.feature_flow.clear()
+        for label in list(self.feature_tiles):
+            if label not in self.config.features:
+                self.feature_tiles.pop(label).deleteLater()
+        for label in self.order:
+            tile = self.feature_tiles.get(label)
+            if tile is None:
+                tile = FeatureTile(label)
+                tile.clicked.connect(lambda _=False, label=label: self._feature_clicked(label))
+                tile.switched.connect(lambda on, label=label: self._feature_switched(label, on))
+                tile.renameRequested.connect(lambda label=label: self._rename(label))
+                tile.resetNameRequested.connect(lambda label=label: self._set_name(label, None))
+                self.feature_tiles[label] = tile
+            tile.update_from(self.config.features[label], self.config.display_name(label))
+            self.feature_flow.addWidget(tile)
+            tile.show()
+        self.feature_box.updateGeometry()
+        self._update_selection()
+
+    def _hide_toggled(self, hide: bool) -> None:
+        self.state.hide_disabled = hide
+        self.save_state()
+        self._refresh_order()
+
+    def _feature_switched(self, label: str, on: bool) -> None:
+        self.config.features[label].enabled = on
+        self._changed()
+        if label == self.selected:
+            self._update_selection()
+
+    def _feature_clicked(self, label: str) -> None:
+        if self.copy_source is not None:
+            if label != self.copy_source:
+                self.config.copy_settings(self.copy_source, label, self.state.copy_parts)
+                self._changed()
+                self.selected = label
+            self._cancel_copy()
+        else:
+            self.selected = label
+        self._update_selection()
+
+    def _rename(self, label: str) -> None:
+        name, ok = QInputDialog.getText(self, 'Rename feature', f"Name for {label} (empty: show the label):",
+                                        text=self.config.display_name(label))
+        if ok:
+            self._set_name(label, name)
+
+    def _set_name(self, label: str, name: Optional[str]) -> None:
+        self.config.set_display_name(label, name)
+        self._changed()
+        self.feature_tiles[label].update_from(self.config.features[label], self.config.display_name(label))
+        if label == self.selected:
+            self._rebuild_sidebar()
+
+    # ------------------------------------------------------------ styles and extras
+
+    def _rebuild_style_tiles(self) -> None:
+        self.style_flow.clear()
+        for tile in self.style_tiles.values():
+            tile.deleteLater()
+        self.style_tiles = {}
+        styles = list(self.catalog.styles)
+        feature = self.config.features.get(self.selected) if self.selected else None
+        if feature is not None and feature.style not in styles:
+            styles.append(feature.style)  # e.g. a custom style that is no longer installed
+        for style in styles:
+            tile = Tile(style_title(style), size=STYLE_TILE)
+            if not self.catalog.is_available(style):
+                tile.setToolTip(f"{style} is not installed (or not for this profile's backend).")
+                tile.description_label.setText('not installed')
+                tile.description_label.show()
+            tile.clicked.connect(lambda _=False, style=style: self._style_clicked(style))
+            self.style_tiles[style] = tile
+            self.style_flow.addWidget(tile)
+            tile.show()
+
+    def _style_clicked(self, style: str) -> None:
+        if self.selected is None:
+            return
+        self.config.select_style(self.selected, style, self.catalog.defaults)
+        self._changed()
+        self._update_selection()
+
+    def _set_extra(self, attribute: str, on: bool) -> None:
+        if self.selected is None:
+            return
+        setattr(self.config.features[self.selected], attribute, on)
+        self._changed()
+        self._update_selection()
+
+    def _update_selection(self) -> None:
+        """Show the selected feature: highlighted tile, its style, the extra tiles and the sidebar."""
+        feature = self.config.features.get(self.selected) if self.selected else None
+        for label, tile in self.feature_tiles.items():
+            tile.setChecked(label == self.selected)
+        if feature is not None and feature.style not in self.style_tiles:
+            self._rebuild_style_tiles()
+        for style, tile in self.style_tiles.items():
+            tile.setEnabled(feature is not None)
+            tile.setChecked(feature is not None and style == feature.style)
+            self._style_bar_tile(style, tile, feature)
+        for tile, attribute in ((self.border_tile, 'border_enabled'), (self.overlay_tile, 'overlay_enabled'),
+                                (self.inverse_tile, 'inverse')):
+            tile.setEnabled(feature is not None)
+            tile.set_on(bool(feature is not None and getattr(feature, attribute)))
+        self._style_border_tile(feature)
+        self.overlay_tile.set_title(f"Overlay: {OVERLAY_TITLES[feature.overlay_type].lower()}"
+                                    if feature is not None and feature.overlay_enabled else 'Overlay')
+        self.copy_button.setEnabled(feature is not None)
+        title = self.config.display_name(self.selected) if feature is not None else ''
+        self.style_header.setText(f"Censor style for {title}" if title else 'Censor style')
+        self._rebuild_sidebar()
+
+    def _style_bar_tile(self, style: str, tile: Tile, feature: Optional[FeatureSettings]) -> None:
+        """The bar tile shows the selected feature's bar color as a swatch."""
+        if style != 'bar':
+            return
+        color = (feature.style_settings.get('bar') or {}).get('color', [0, 0, 0]) if feature else [0, 0, 0]
+        swatch = tile.findChild(QFrame, 'swatch')
+        if swatch is None:
+            swatch = QFrame()
+            swatch.setObjectName('swatch')
+            swatch.setFixedSize(26, 12)
+            swatch.setAttribute(Qt.WA_TransparentForMouseEvents)
+            tile.add_corner_widget(swatch)
+        swatch.setStyleSheet(f"background: {_rgb(color)}; border: 1px solid {theme.BORDER_HOVER};"
+                             f" border-radius: 3px;")
+
+    def _style_border_tile(self, feature: Optional[FeatureSettings]) -> None:
+        """The border tile's own border shows the border color while the border is on."""
+        if feature is not None and feature.border_enabled:
+            width = max(2, min(int(feature.border.get('thickness', 2)), 6))
+            self.border_tile.setStyleSheet(f"QPushButton#tile {{ border: {width}px solid "
+                                           f"{_rgb(feature.border.get('color', [0, 0, 0]))}; }}")
+        else:
+            self.border_tile.setStyleSheet('')
+
+    # ------------------------------------------------------------ sidebar
+
+    def _rebuild_sidebar(self) -> None:
+        old = self.sidebar_scroll.takeWidget()
+        if old is not None:
+            old.hide()
+            old.deleteLater()
+        content = QWidget()
+        content.setStyleSheet('background: transparent;')
+        layout = QVBoxLayout(content)
+        layout.setContentsMargins(20, 4, 20, 20)
+        layout.setSpacing(10)
+        self.sidebar_scroll.setWidget(content)
+        if self.selected is None or self.selected not in self.config.features:
+            layout.addWidget(_label('Select a feature to see its settings.', 'muted'))
+            layout.addStretch(1)
+            return
+        label = self.selected
+        feature = self.config.features[label]
+        name = self.config.display_name(label)
+        layout.addWidget(_label(name, 'h1'))
+        if name != label:
+            layout.addWidget(_label(label, 'muted'))
+        if not feature.enabled:
+            note = _label('This feature is off: these settings are used once you switch it on.', 'muted')
+            note.setWordWrap(True)
+            layout.addWidget(note)
+
+        style = Section(style_title(feature.style))
+        if not self.catalog.is_available(feature.style):
+            warn = _label(f"{feature.style} is not installed (or not for this profile's backend): the censor "
+                          f"config is invalid until you pick another style.", 'error')
+            warn.setWordWrap(True)
+            style.add(warn)
+        style.add(self.catalog.settings_editor(feature.style, feature.current_style_settings(),
+                                               lambda values: self._set_style_settings(label, values)))
+        layout.addWidget(style)
+
+        if feature.border_enabled:
+            border = Section('Border')
+            border_form = OptionForm(border_options(), feature.border)
+            border_form.valuesChanged.connect(lambda _k, f=border_form: self._set_border(label, f.values()))
+            border.add(border_form)
+            layout.addWidget(border)
+
+        if feature.overlay_enabled:
+            overlay = Section('Overlay')
+            kind = QComboBox()
+            kind.addItems([OVERLAY_TITLES[t] for t in OVERLAY_TYPES])
+            kind.setCurrentIndex(OVERLAY_TYPES.index(feature.overlay_type))
+            kind.currentIndexChanged.connect(lambda i: self._set_overlay_type(label, OVERLAY_TYPES[i]))
+            overlay.add(kind)
+            overlay_form = OptionForm(overlay_options(feature.overlay_type), feature.current_overlay_settings())
+            overlay_form.valuesChanged.connect(
+                lambda _k, f=overlay_form: self._set_overlay_settings(label, f.values()))
+            overlay.add(overlay_form)
+            layout.addWidget(overlay)
+
+        if feature.inverse:
+            inverse = Section('Inverse')
+            note = _label('Everything except this feature is censored, with the inverse style from the global '
+                          'settings (⚙).', 'muted')
+            note.setWordWrap(True)
+            inverse.add(note)
+            layout.addWidget(inverse)
+
+        advanced = Section('Advanced', collapsible=True, collapsed=self.advanced_collapsed)
+        advanced.header.clicked.connect(lambda: setattr(self, 'advanced_collapsed', advanced.body.isHidden()))
+        advanced_form = OptionForm(advanced_options(), feature.advanced)
+        advanced_form.valuesChanged.connect(lambda _k, f=advanced_form: self._set_advanced(label, f.values()))
+        advanced.add(advanced_form)
+        layout.addWidget(advanced)
+        layout.addStretch(1)
+
+    def _set_style_settings(self, label: str, values: dict) -> None:
+        feature = self.config.features[label]
+        feature.style_settings[feature.style] = values
+        self._changed()
+        if feature.style == 'bar' and label == self.selected:
+            self._style_bar_tile('bar', self.style_tiles['bar'], feature)
+
+    def _set_border(self, label: str, values: dict) -> None:
+        self.config.features[label].border = values
+        self._changed()
+        if label == self.selected:
+            self._style_border_tile(self.config.features[label])
+
+    def _set_overlay_type(self, label: str, overlay_type: str) -> None:
+        self.config.select_overlay_type(label, overlay_type)
+        self._changed()
+        self._update_selection()
+
+    def _set_overlay_settings(self, label: str, values: dict) -> None:
+        feature = self.config.features[label]
+        feature.overlay_settings[feature.overlay_type] = values
+        self._changed()
+
+    def _set_advanced(self, label: str, values: dict) -> None:
+        self.config.features[label].advanced = values
+        self._changed()
+
+    # ------------------------------------------------------------ copy
+
+    def _copy_clicked(self) -> None:
+        if self.copy_source is not None or self.selected is None:
+            self._cancel_copy()
+            return
+        self._start_copy()
+
+    def _start_copy(self) -> None:
+        if self.selected is None:
+            return
+        if not self.state.copy_parts:
+            self.banner_text.setText('Nothing to copy: right-click Copy and choose what to copy.')
+            self.banner.show()
+            self.copy_button.setChecked(False)
+            return
+        self.copy_source = self.selected
+        parts = ', '.join(COPY_PART_TITLES[p].lower() for p in self.state.copy_parts)
+        self.banner_text.setText(f"Click the feature to copy the {parts} of "
+                                 f"{self.config.display_name(self.copy_source)} to. Esc cancels.")
+        self.banner.show()
+        self.copy_button.setChecked(True)
+
+    def _cancel_copy(self) -> None:
+        self.copy_source = None
+        self.banner.hide()
+        self.copy_button.setChecked(False)
+
+    def _copy_menu(self, pos) -> None:
+        """Right-click on Copy: choose what is copied (remembered), then start copying."""
+        menu = QMenu(self)
+        holder = QWidget()
+        layout = QVBoxLayout(holder)
+        layout.setContentsMargins(12, 10, 12, 10)
+        layout.setSpacing(6)
+        layout.addWidget(_label('What to copy', 'muted'))
+        boxes = {}
+        for part in COPY_PARTS:
+            box = QCheckBox(COPY_PART_TITLES[part])
+            box.setChecked(part in self.state.copy_parts)
+            layout.addWidget(box)
+            boxes[part] = box
+        copy = QPushButton('Copy')
+        copy.setObjectName('primary')
+        copy.setEnabled(self.selected is not None)
+        layout.addWidget(copy)
+        action = QWidgetAction(menu)
+        action.setDefaultWidget(holder)
+        menu.addAction(action)
+
+        def save_parts():
+            self.state.copy_parts = [p for p in COPY_PARTS if boxes[p].isChecked()]
+            self.save_state()
+
+        for box in boxes.values():
+            box.toggled.connect(save_parts)
+        copy.clicked.connect(lambda: (menu.close(), self._cancel_copy(), self._start_copy()))
+        menu.exec(self.copy_button.mapToGlobal(pos))
+
+    # ------------------------------------------------------------ global settings
+
+    def _open_global_settings(self) -> None:
+        if self._global_dialog is not None:
+            self._global_dialog.raise_()
+            return
+        self._global_dialog = open_global_settings(self.config, self.catalog, self, self._global_changed)
+        self._global_dialog.destroyed.connect(lambda: setattr(self, '_global_dialog', None))
+
+    def _global_changed(self) -> None:
+        self._changed()
+        if self.catalog.styles_dir != self.config.globals.styles_dir():
+            self.session.flush()  # the style list reads custom_styles_dir from the generated file
+            self._load_catalog()
+            self._rebuild_style_tiles()
+            self._update_selection()
+
+    def closeEvent(self, event) -> None:  # noqa: N802
+        self._cancel_copy()
+        if self.session is not None:
+            self.session.flush()
+        super().closeEvent(event)

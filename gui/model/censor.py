@@ -17,7 +17,7 @@ from typing import Any, Callable, Iterable, Optional
 
 from loguru import logger
 
-from core.censor_config import DEFAULT_BLUR_STRENGTH, DEFAULT_CUSTOM_STYLES_DIR
+from core.censor_config import DEFAULT_BLUR_STRENGTH
 
 from . import paths
 from .files import read_yaml_dict, write_yaml
@@ -124,7 +124,9 @@ class GlobalSettings:
     custom_styles_dir: Optional[str] = None  # None: the backend's default
 
     def styles_dir(self) -> Path:
-        return Path(self.custom_styles_dir or DEFAULT_CUSTOM_STYLES_DIR)
+        """The custom styles folder, absolute (a relative one is relative to the instance, like the modes)."""
+        from app.config import resolve_custom_styles_dir
+        return resolve_custom_styles_dir(self.custom_styles_dir)
 
 
 @dataclass
@@ -293,6 +295,21 @@ def _is_settings_map(v: Any) -> bool:
     return isinstance(v, dict) and all(isinstance(s, dict) for s in v.values())
 
 
+def _known(defaults_: dict[str, Any], saved: dict[str, Any]) -> dict[str, Any]:
+    """The defaults, with the saved values of the keys that exist in them (other keys are dropped)."""
+    return {**defaults_, **{k: v for k, v in saved.items() if k in defaults_}}
+
+
+def _known_per_type(defaults_: dict[str, dict], saved: dict[str, dict]) -> dict[str, dict]:
+    return {kind: _known(values, saved.get(kind, {})) for kind, values in defaults_.items()}
+
+
+def _known_builtin_styles(saved: dict[str, dict]) -> dict[str, dict]:
+    """Settings per style; for built-in styles only their own options (custom styles keep everything)."""
+    return {style: (_known(builtin_defaults(style), values) if style in BUILTIN_STYLES else values)
+            for style, values in saved.items() if is_known_style_key(style)}
+
+
 def _feature_from_dict(label: str, d: Any) -> FeatureSettings:
     base = FeatureSettings()
     if not isinstance(d, dict):
@@ -303,15 +320,16 @@ def _feature_from_dict(label: str, d: Any) -> FeatureSettings:
         enabled=_take(d, 'enabled', False, _is_bool, where),
         display_name=_take(d, 'display_name', None, lambda v: v is None or isinstance(v, str), where),
         style=_take(d, 'style', DEFAULT_STYLE, is_known_style_key, where),
-        style_settings=_take(d, 'style_settings', base.style_settings, _is_settings_map, where),
+        style_settings=_known_builtin_styles(_take(d, 'style_settings', base.style_settings, _is_settings_map,
+                                                   where)),
         border_enabled=_take(d, 'border_enabled', False, _is_bool, where),
-        border={**base.border, **_take(d, 'border', {}, lambda v: isinstance(v, dict), where)},
+        border=_known(base.border, _take(d, 'border', {}, lambda v: isinstance(v, dict), where)),
         overlay_enabled=_take(d, 'overlay_enabled', False, _is_bool, where),
         overlay_type=_take(d, 'overlay_type', 'sticker', lambda v: v in OVERLAY_TYPES, where),
-        overlay_settings={**base.overlay_settings,
-                          **_take(d, 'overlay_settings', {}, _is_settings_map, where)},
+        overlay_settings=_known_per_type(base.overlay_settings,
+                                         _take(d, 'overlay_settings', {}, _is_settings_map, where)),
         inverse=_take(d, 'inverse', False, _is_bool, where),
-        advanced={**base.advanced, **_take(d, 'advanced', {}, lambda v: isinstance(v, dict), where)},
+        advanced=_known(base.advanced, _take(d, 'advanced', {}, lambda v: isinstance(v, dict), where)),
     )
     if f.style not in f.style_settings:  # keep the invariant
         f.style_settings[f.style] = builtin_defaults(f.style)

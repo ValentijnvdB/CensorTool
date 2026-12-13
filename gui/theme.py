@@ -18,6 +18,7 @@ SUCCESS = '#3ecf8e'
 DANGER = '#ff5c6c'
 DANGER_SOFT = '#4a1f26'
 TOGGLE_OFF = '#3a3f4c'
+OFF_BORDER = '#23272f'
 
 STYLE_SHEET = f"""
 * {{
@@ -52,6 +53,18 @@ QPushButton#tile {{
 }}
 QPushButton#tile:hover {{
     border-color: {BORDER_HOVER};
+}}
+/* a switched-off feature (or border/overlay/inverse): flatter and grey, so the ones that are on stand out */
+QPushButton#tile[off="true"] {{
+    background: {BG};
+    border: 1px solid {OFF_BORDER};
+}}
+QPushButton#tile[off="true"]:hover {{
+    border-color: {BORDER};
+}}
+QPushButton#tile[off="true"] QLabel#tileTitle {{
+    color: {MUTED};
+    font-weight: 500;
 }}
 QPushButton#tile:checked {{
     background: {ACCENT_SOFT};
