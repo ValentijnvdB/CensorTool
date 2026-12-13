@@ -1,14 +1,18 @@
-"""The global censor settings popup: inverse censoring, merging, watermark and folders."""
+"""
+The settings popup (the gear): Censoring (the profile's global censor settings: inverse censoring, merging, watermark
+and folders) and General (what the feature tiles show, for every profile).
+"""
 from __future__ import annotations
 
 from typing import Callable, Optional
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import (QComboBox, QDialog, QFormLayout, QHBoxLayout, QLabel, QPushButton, QVBoxLayout,
-                               QWidget)
+from PySide6.QtWidgets import (QComboBox, QDialog, QFormLayout, QHBoxLayout, QLabel, QPushButton, QTabWidget,
+                               QVBoxLayout, QWidget)
 
 from gui.model.censor import GuiCensorConfig
 from gui.model.options import OptionSpec
+from gui.model.state import GuiState
 from gui.styles import StyleCatalog, style_title
 from gui.widgets import OptionForm, ToggleSwitch
 
@@ -27,20 +31,35 @@ def _switch_row(switch: ToggleSwitch) -> QWidget:
 
 
 class GlobalSettingsDialog(QDialog):
-    """Edits config.globals in place; changed is emitted after every edit."""
+    """
+    Edits config.globals in place (changed is emitted after every edit) and, with a state, the General settings in
+    it (displayChanged).
+    """
     changed = Signal()
+    displayChanged = Signal()
 
-    def __init__(self, config: GuiCensorConfig, catalog: StyleCatalog, parent: Optional[QWidget] = None):
+    def __init__(self, config: GuiCensorConfig, catalog: StyleCatalog, parent: Optional[QWidget] = None,
+                 state: Optional[GuiState] = None):
         super().__init__(parent)
-        self.setWindowTitle('Global censor settings')
-        self.setMinimumWidth(460)
+        self.setWindowTitle('Settings')
+        self.setMinimumWidth(480)
         self.config = config
         self.catalog = catalog
+        self.state = state
         g = config.globals
 
-        root = QVBoxLayout(self)
-        root.setContentsMargins(22, 18, 22, 18)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(22, 18, 22, 18)
+        outer.setSpacing(12)
+        self.tabs = QTabWidget()
+        outer.addWidget(self.tabs)
+        censor_page = QWidget()
+        root = QVBoxLayout(censor_page)
+        root.setContentsMargins(6, 14, 6, 6)
         root.setSpacing(12)
+        self.tabs.addTab(censor_page, 'Censoring')
+        if state is not None:
+            self.tabs.addTab(self._build_general_page(state), 'General')
 
         title = QLabel('Inverse censoring')
         title.setObjectName('h2')
@@ -101,13 +120,45 @@ class GlobalSettingsDialog(QDialog):
             'custom_styles_dir': g.custom_styles_dir or ''})
         self.other_form.valuesChanged.connect(self._other_changed)
         root.addWidget(self.other_form)
+        root.addStretch(1)
 
         buttons = QHBoxLayout()
         buttons.addStretch(1)
         close = QPushButton('Close')
         close.clicked.connect(self.accept)
         buttons.addWidget(close)
-        root.addLayout(buttons)
+        outer.addLayout(buttons)
+
+    def _build_general_page(self, state: GuiState) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(6, 14, 6, 6)
+        layout.setSpacing(12)
+        title = QLabel('Feature tiles')
+        title.setObjectName('h2')
+        layout.addWidget(title)
+        hint = QLabel('What the feature tiles show. For every profile; hidden background pictures are kept.')
+        hint.setObjectName('muted')
+        hint.setWordWrap(True)
+        layout.addWidget(hint)
+        form = QFormLayout()
+        form.setHorizontalSpacing(14)
+        form.setVerticalSpacing(9)
+        self.display_switches: dict[str, ToggleSwitch] = {}
+        for key, text in (('show_backgrounds', 'Background pictures'),
+                          ('show_style_pictures', 'Censor style picture'),
+                          ('show_style_names', 'Censor style name')):
+            switch = ToggleSwitch(checked=getattr(state, key))
+            switch.toggled.connect(lambda on, key=key: self._set_display(key, on))
+            self.display_switches[key] = switch
+            form.addRow(text, _switch_row(switch))
+        layout.addLayout(form)
+        layout.addStretch(1)
+        return page
+
+    def _set_display(self, key: str, on: bool) -> None:
+        setattr(self.state, key, on)
+        self.displayChanged.emit()
 
     def _switch(self, checked: bool, attribute: str) -> ToggleSwitch:
         switch = ToggleSwitch(checked=checked)
@@ -156,9 +207,12 @@ class GlobalSettingsDialog(QDialog):
 
 
 def open_global_settings(config: GuiCensorConfig, catalog: StyleCatalog, parent: QWidget,
-                         on_change: Callable[[], None]) -> GlobalSettingsDialog:
-    dialog = GlobalSettingsDialog(config, catalog, parent)
+                         on_change: Callable[[], None], state: Optional[GuiState] = None,
+                         on_display_change: Optional[Callable[[], None]] = None) -> GlobalSettingsDialog:
+    dialog = GlobalSettingsDialog(config, catalog, parent, state)
     dialog.changed.connect(on_change)
+    if on_display_change is not None:
+        dialog.displayChanged.connect(on_display_change)
     dialog.setAttribute(Qt.WA_DeleteOnClose)
     dialog.show()
     return dialog

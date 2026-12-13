@@ -10,6 +10,9 @@ from .files import read_yaml_dict, write_yaml
 from .modes import MODES, complete_values
 
 
+DISPLAY_KEYS = ('show_backgrounds', 'show_style_pictures', 'show_style_names')
+
+
 @dataclass
 class GuiState:
     mode: str = 'file'
@@ -18,6 +21,10 @@ class GuiState:
     copy_parts: list[str] = field(default_factory=lambda: list(COPY_PARTS))
     hide_disabled: bool = False
     sidebar_collapsed: bool = False
+    # what the feature tiles show (General settings, for every profile)
+    show_backgrounds: bool = True
+    show_style_pictures: bool = True
+    show_style_names: bool = True
 
     def values_for(self, mode: str) -> dict[str, Any]:
         return complete_values(mode, self.mode_values.get(mode))
@@ -37,7 +44,7 @@ class GuiState:
                                  if m in MODES and isinstance(v, dict)}
         if isinstance(d.get('copy_parts'), list):
             state.copy_parts = [p for p in COPY_PARTS if p in d['copy_parts']]
-        for key in ('hide_disabled', 'sidebar_collapsed'):
+        for key in ('hide_disabled', 'sidebar_collapsed') + DISPLAY_KEYS:
             if isinstance(d.get(key), bool):
                 setattr(state, key, d[key])
         return state

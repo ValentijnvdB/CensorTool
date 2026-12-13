@@ -81,6 +81,8 @@ def _run_censor_window(app, profile: Optional[str], mode_pid: int, tray: bool) -
         latest = gui_state.load()
         latest.copy_parts, latest.hide_disabled = state.copy_parts, state.hide_disabled
         latest.sidebar_collapsed = state.sidebar_collapsed
+        for key in gui_state.DISPLAY_KEYS:
+            setattr(latest, key, getattr(state, key))
         gui_state.save(latest)
 
     window = CensorConfigWindow(session, state, save_state)

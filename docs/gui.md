@@ -74,8 +74,11 @@ half a second, without a restart.
 - **Copy**: copies settings from the selected feature to another one. Select the source, press **Copy**, then click
   the target. **Esc** or pressing Copy again cancels. By default everything is copied; right-click Copy to choose
   what (style, border, overlay, inverse, shape and advanced settings). The choice is remembered.
-- **⚙** (gear): settings for all features: the inverse censor style, forced inverse censoring, merging overlapping
-  areas and borders, the watermark, and the stickers and custom styles folders.
+- **⚙** (gear): settings, in two tabs.
+  - **Censoring**: settings for all features of the profile: the inverse censor style, forced inverse censoring,
+    merging overlapping areas and borders, the watermark, and the stickers and custom styles folders.
+  - **General**: what the feature tiles show, for every profile: **Background pictures**, **Censor style picture**
+    and **Censor style name**. Hidden background pictures are kept, and come back when switched on again.
 
 The tiles grow with the window, as long as they all fit; a small window scrolls.
 

@@ -660,3 +660,39 @@ def test_feature_tiles_get_taller_when_there_is_room(censor_window):
     assert tile.height() / tile.width() > FEATURE_TILE.height() / FEATURE_TILE.width() * 1.3  # another shape
     assert style.height() < tile.height() * 0.7  # the style tiles stay low
 
+
+def test_general_settings_choose_what_the_tiles_show(censor_window, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QDialog
+    from gui import tile_background
+    w = censor_window
+    saved = []
+    w.save_state = lambda: saved.append(True)
+    monkeypatch.setattr(tile_background, 'choose_image', lambda parent, start=None: _picture(tmp_path / 'a.png'))
+    monkeypatch.setattr(tile_background.BackgroundDialog, 'exec', lambda dialog: QDialog.Accepted)
+    w.feature_tiles['face'].backgroundRequested.emit('edit')
+    tile = w.feature_tiles['face']
+    assert tile.has_background() and not tile.style_picture.isHidden() and not tile.style_name.isHidden()
+
+    w._open_global_settings()
+    dialog = w._global_dialog
+    assert [dialog.tabs.tabText(i) for i in range(dialog.tabs.count())] == ['Censoring', 'General']
+    switches = dialog.display_switches
+    switches['show_backgrounds'].toggle()
+    assert not tile.has_background() and tile.background_saved  # hidden, not removed
+    assert w.config.features['face'].background is not None
+    switches['show_style_pictures'].toggle()
+    assert tile.style_picture.isHidden() and not tile.style_name.isHidden()
+    switches['show_style_names'].toggle()
+    assert tile.style_name.isHidden()
+    assert (w.state.show_backgrounds, w.state.show_style_pictures, w.state.show_style_names) == (False, False, False)
+    assert len(saved) == 3
+    switches['show_backgrounds'].toggle()
+    assert tile.has_background()
+    dialog.close()
+
+
+def test_general_settings_are_read_from_the_state_file():
+    from gui.model.state import GuiState
+    state = GuiState.from_dict({'show_backgrounds': False, 'show_style_names': 'no'})
+    assert state.show_backgrounds is False and state.show_style_names is True and state.show_style_pictures
+    assert GuiState.from_dict(state.to_dict()) == state
