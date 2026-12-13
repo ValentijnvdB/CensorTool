@@ -21,8 +21,9 @@ from core.backend import cc
 from core.censor_config import Shape, censor_config_from_dict
 from core.config_utils import collect_warnings, did_you_mean
 
-from app.config import (COMFY_KEYS, CensorConfigError, check_client_censor_config, current_profile,
-                        make_image_pipeline, read_censor_config_from_file, resolve_stickers_dir)
+from app.config import (COMFY_KEYS, CensorConfigError, CustomStyleBuildError, check_client_censor_config,
+                        current_profile, make_image_pipeline, read_censor_config_from_file, refresh_custom_styles,
+                        resolve_stickers_dir, uses_custom_styles)
 from core.boxes import is_sticker_file
 from . import utils, server_config
 from .errors import ApiError, CONFIG_NOT_ALLOWED, GIF_MESSAGE, INVALID_CONFIG, INVALID_IMAGE, USE_CENSOR_VIDEO
@@ -145,7 +146,7 @@ def get_default_censor_config() -> dict:
 
     def strip(style):
         if isinstance(style, dict):
-            for key in COMFY_KEYS:  # server settings (host, local path), not handed out
+            for key in (*COMFY_KEYS, 'plugin_path'):  # server settings (host, local paths), not handed out
                 style.pop(key, None)
 
     # an absolute path after restrict_sticker_paths; show it relative to the working dir, as it is written in a config
@@ -217,12 +218,18 @@ def inspect_censor_config(config: Any) -> ConfigCheck:
         return ConfigCheck(None, ["The censor config must be a JSON object."], [], INVALID_CONFIG)
     try:
         checked = check_client_censor_config(copy.deepcopy(config))
+    except CustomStyleBuildError as e:  # a style that doesn't build: invalid, not forbidden
+        return ConfigCheck(None, [str(e)], [], INVALID_CONFIG)
     except CensorConfigError as e:
         return ConfigCheck(None, [str(e)], [], CONFIG_NOT_ALLOWED)
 
+    cpp = backend.selected_name() == 'cpp'
     with collect_warnings() as warnings:
         try:
-            parsed = censor_config_from_dict(checked)  # same format for both backends
+            # same format for both backends; the cpp backend's custom styles are plugins, checked below
+            parsed = censor_config_from_dict(checked, load_custom_styles=not cpp)
+            if cpp and uses_custom_styles(checked):
+                cc.Job(config=checked)  # censor_core loads the plugins and runs their cs_validate
         except Exception as e:
             return ConfigCheck(None, [f"Invalid censor config: {e}"], list(warnings), INVALID_CONFIG)
     errors = pipeline_errors(parsed, warnings)
@@ -336,9 +343,16 @@ def unique_path(directory: Path, name: str) -> Path:
             i += 1
 
 
+def _current_default_censor_config() -> dict | None:
+    """The profile's censor config, with its custom styles rebuilt when their style.cpp changed (cpp backend)."""
+    global _default_censor_config
+    _default_censor_config = refresh_custom_styles(_default_censor_config)
+    return _default_censor_config
+
+
 def effective_censor_config(censor_config: dict | None) -> dict | None:
     """The censor config a video is censored with: the request's, else the profile's."""
-    return censor_config if censor_config is not None else _default_censor_config
+    return censor_config if censor_config is not None else _current_default_censor_config()
 
 
 def censor_config_key(censor_config: dict | None) -> str:
@@ -450,7 +464,7 @@ def _submit_job(image: bytes, output_path: Path|None, early_exit: bool, censor_c
     # Without a config the backend runs every model and censors nothing: fine for detection,
     # but censoring jobs fall back to the default censor config.
     if censor_config is None and not early_exit:
-        censor_config = _default_censor_config
+        censor_config = _current_default_censor_config()
 
     job = cc.Job(
         job_id=job_id,

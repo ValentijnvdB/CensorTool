@@ -413,11 +413,14 @@ def check_backend(ctx: Context) -> str:
 
 
 def check_censor_config(ctx: Context) -> str:
-    from app.config import CensorConfigError, read_censor_config_from_file
+    from app.config import CensorConfigError, CustomStyleBuildError, read_censor_config_from_file, uses_custom_styles
+    from core import backend
     from core.censor_config import censor_config_from_dict
     from core.config_utils import collect_warnings
     try:
         config = read_censor_config_from_file(ctx.censor_config_path)
+    except CustomStyleBuildError as e:
+        raise Fail(str(e), "Fix the style's style.cpp (see docs/censor_config.md#custom-censor-styles).") from None
     except CensorConfigError as e:
         raise Fail(str(e), "Stickers must be inside data/stickers.") from None
     except Exception as e:
@@ -425,7 +428,10 @@ def check_censor_config(ctx: Context) -> str:
             from None
     with collect_warnings() as warnings:
         try:
-            ctx.parsed_censor_config = censor_config_from_dict(config)
+            cpp = backend.selected_name() == 'cpp'
+            ctx.parsed_censor_config = censor_config_from_dict(config, load_custom_styles=not cpp)
+            if cpp and uses_custom_styles(config):
+                backend.cc.Job(config=config)  # censor_core loads the plugins and runs their cs_validate
         except Exception as e:
             raise Fail(f"invalid censor config: {e}", "See docs/censor_config.md.") from None
     ctx.censor_config = config

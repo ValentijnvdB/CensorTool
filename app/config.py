@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 from dataclasses import field, dataclass, fields
 from pathlib import Path
 from typing import Any
@@ -299,26 +300,68 @@ def _custom_styles(config: dict) -> list[dict]:
     return [style for style in styles if is_custom_type(style.get('type', ''))]
 
 
-def _custom_style_label(style: dict) -> str:
+def uses_custom_styles(config: Any) -> bool:
+    return isinstance(config, dict) and bool(_custom_styles(config))
+
+
+class CustomStyleBuildError(CensorConfigError):
+    """A custom style's style.cpp can't be built for the cpp backend (an invalid config, not a forbidden one)."""
+
+
+def _built_plugin_paths(config: dict) -> list[tuple[dict, str]]:
+    """For the cpp backend: each custom style dict with the path of its built plugin."""
+    from app.cpp_styles import CppStyleError, build_style
     from core.custom_styles import CustomStyleError, custom_style_name
-    try:
-        return str(custom_style_name(style))
-    except CustomStyleError:
-        return str(style.get('type'))
+
+    built = []
+    for style in _custom_styles(config):
+        try:
+            name = custom_style_name(style)
+            if name is None:
+                continue  # the backend reports the missing name
+            built.append((style, str(build_style(config['custom_styles_dir'], name))))
+        except (CppStyleError, CustomStyleError) as e:
+            raise CustomStyleBuildError(str(e)) from None
+    return built
 
 
-def check_custom_styles_backend(config: Any) -> Any:
+def prepare_custom_styles(config: Any) -> Any:
     """
-    Custom styles only work with the Python backend: censor_core would silently blur them instead.
+    Make the custom styles of a config usable by the selected backend. Run after set_custom_styles_dir.
 
-    :raises CensorConfigError: if the cpp backend is selected and the config uses a custom style.
+    plugin_path (the compiled style that censor_core loads) is never taken from a file or a client. With the cpp
+    backend, each style's style.cpp is built (or taken from the build cache) and plugin_path set to it.
+
+    :raises CustomStyleBuildError: if a style.cpp is missing or doesn't compile (cpp backend).
     """
-    if isinstance(config, dict) and backend.selected_name() == 'cpp':
-        names = sorted({_custom_style_label(style) for style in _custom_styles(config)})
-        if names:
-            raise CensorConfigError(f"custom censor styles ({', '.join(names)}) only work with the python backend; "
-                                    f"set 'backend: python' in pipeline.yml or use another censor_style.")
+    if not isinstance(config, dict):
+        return config
+    for style in _custom_styles(config):
+        style.pop('plugin_path', None)
+    if backend.selected_name() == 'cpp':
+        for style, plugin_path in _built_plugin_paths(config):
+            style['plugin_path'] = plugin_path
     return config
+
+
+def refresh_custom_styles(config: Any) -> Any:
+    """
+    A prepared config with its custom styles rebuilt when their style.cpp changed (cpp backend): the same dict if
+    nothing changed, otherwise an updated copy. A style that fails to build keeps its last working plugin.
+    """
+    if not isinstance(config, dict) or backend.selected_name() != 'cpp' or not _custom_styles(config):
+        return config
+    try:
+        built = _built_plugin_paths(config)
+    except CustomStyleBuildError as e:
+        logger.warning(f"Keeping the last working build: {e}")
+        return config
+    if all(style.get('plugin_path') == path for style, path in built):
+        return config
+    refreshed = copy.deepcopy(config)
+    for style, path in _built_plugin_paths(refreshed):  # from the build cache now
+        style['plugin_path'] = path
+    return refreshed
 
 
 def set_custom_styles_dir(config: Any, client: bool) -> Any:
@@ -338,13 +381,15 @@ def set_custom_styles_dir(config: Any, client: bool) -> Any:
 def list_censor_styles(pipeline_path: Path | str, censor_config_path: Path | str) -> tuple[list[str], list[str]]:
     """
     The censor styles a profile can use, as written in a censor config: the built-in types, then 'custom, <name>'
-    for each folder in its custom_styles_dir that has a style.py (python backend only).
+    for each folder in its custom_styles_dir that has the file the profile's backend runs (style.py for python,
+    style.cpp for cpp).
 
     Reads the backend from pipeline.yml and custom_styles_dir from the censor config; loads neither the backend
-    nor the styles.
+    nor the styles, and builds nothing.
 
-    :return: (usable styles, custom styles that need another backend)
+    :return: (usable styles, custom styles that only have the other backend's file)
     """
+    from app.cpp_styles import available_cpp_styles
     from core.censor_config import BUILTIN_CENSOR_STYLES
     from core.custom_styles import available_styles
 
@@ -352,10 +397,12 @@ def list_censor_styles(pipeline_path: Path | str, censor_config_path: Path | str
     with open(censor_config_path, 'r') as f:
         censor_config = yaml.safe_load(f)
     styles_dir = censor_config.get('custom_styles_dir') if isinstance(censor_config, dict) else None
-    custom = [f'custom, {name}' for name in available_styles(resolve_custom_styles_dir(styles_dir))]
-    if backend.normalize(backend_name) == 'python':
-        return [*BUILTIN_CENSOR_STYLES, *custom], []
-    return list(BUILTIN_CENSOR_STYLES), custom
+    folder = resolve_custom_styles_dir(styles_dir)
+    python_styles, cpp_styles = set(available_styles(folder)), set(available_cpp_styles(folder))
+    usable, other = (python_styles, cpp_styles) if backend.normalize(backend_name) == 'python' \
+        else (cpp_styles, python_styles)
+    return ([*BUILTIN_CENSOR_STYLES, *(f'custom, {name}' for name in sorted(usable))],
+            [f'custom, {name}' for name in sorted(other - usable)])
 
 
 def check_client_censor_config(config: Any) -> Any:
@@ -366,7 +413,7 @@ def check_client_censor_config(config: Any) -> Any:
     :raises CensorConfigError: if the config is not allowed.
     """
     config = apply_comfy_settings(restrict_sticker_paths(config), override=True)
-    return check_custom_styles_backend(set_custom_styles_dir(config, client=True))
+    return prepare_custom_styles(set_custom_styles_dir(config, client=True))
 
 
 def read_censor_config_from_file(path: Path | str | None = None) -> dict[str, Any]:
@@ -396,7 +443,7 @@ def read_censor_config_from_file(path: Path | str | None = None) -> dict[str, An
         _profile_custom_styles_dir = Path(default_config['custom_styles_dir'])
 
     try:
-        return check_custom_styles_backend(restrict_sticker_paths(default_config))
+        return prepare_custom_styles(restrict_sticker_paths(default_config))
     except CensorConfigError as e:
         raise CensorConfigError(f"{path}: {e}") from None
 

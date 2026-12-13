@@ -1,6 +1,7 @@
 """The censor config: what to censor and how. Same format and validation as the C++ backend."""
 from __future__ import annotations
 
+from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from pathlib import Path
@@ -166,6 +167,10 @@ def _parse_shape(value: Any) -> Shape:
         return Shape.DEFAULT
 
 
+# False while parsing a config for another backend: custom styles are checked by name only, style.py is not run.
+_load_custom_styles: ContextVar[bool] = ContextVar('_load_custom_styles', default=True)
+
+
 def _parse_custom_style(d: dict, where: str, styles_dir: Path, inverse: bool = False) -> CsCustom:
     try:
         name = custom_styles.custom_style_name(d)
@@ -174,7 +179,12 @@ def _parse_custom_style(d: dict, where: str, styles_dir: Path, inverse: bool = F
     if name is None:
         raise RuntimeError(f"{where}: a custom censor_style needs a name: type: custom with name: <folder>, or "
                            f"type: 'custom, <folder>' (a folder in {styles_dir}).")
-    options = {k: v for k, v in d.items() if k not in ('type', 'name')}
+    options = {k: v for k, v in d.items() if k not in ('type', 'name', 'plugin_path')}
+    if not _load_custom_styles.get():
+        try:
+            return CsCustom(custom_styles.check_name(name), Path(styles_dir), options)
+        except custom_styles.CustomStyleError as e:
+            raise RuntimeError(f"{where}: {e}") from None
     try:
         style = custom_styles.load_style(styles_dir, name)
         if inverse and style.inverse is None:
@@ -322,8 +332,21 @@ def _merge_censor_box(base: CensorBox, d: Any, where: str, styles_dir: Path) -> 
 
 
 # -------------------------------------- Public API --------------------------------------
-def censor_config_from_dict(root: Any) -> CensorConfig:
-    """Parses and validates a censor config dict. Unknown keys are reported as warnings on stderr."""
+def censor_config_from_dict(root: Any, load_custom_styles: bool = True) -> CensorConfig:
+    """
+    Parses and validates a censor config dict. Unknown keys are reported as warnings on stderr.
+
+    :param load_custom_styles: load (and validate) the custom styles' style.py. False to only check the structure
+                               of a config meant for the cpp backend, whose custom styles are compiled plugins.
+    """
+    token = _load_custom_styles.set(load_custom_styles)
+    try:
+        return _censor_config_from_dict(root)
+    finally:
+        _load_custom_styles.reset(token)
+
+
+def _censor_config_from_dict(root: Any) -> CensorConfig:
     if not isinstance(root, dict):
         raise RuntimeError("the censor config must be a mapping")
     if 'default_censor_config' not in root:

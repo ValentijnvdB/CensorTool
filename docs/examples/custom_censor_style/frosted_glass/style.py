@@ -1,7 +1,8 @@
 """
 Example custom censor style: frosted glass (pixels scattered at random, then softened).
 
-Copy this folder to data/custom_censor_style/ and use it in a censor config:
+Copy this folder to data/custom_censor_style/ and use it in a censor config (style.cpp is the same style for
+the cpp backend):
 
     censor_style:
       type: custom

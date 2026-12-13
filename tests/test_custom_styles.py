@@ -243,18 +243,39 @@ def test_client_gets_the_profiles_custom_styles_dir(instance, tmp_path, monkeypa
     assert check_client_censor_config(client)['custom_styles_dir'] == str(instance / 'profile_styles')
 
 
-def test_custom_styles_are_rejected_on_the_cpp_backend(instance, monkeypatch):
+def test_python_only_style_is_rejected_on_the_cpp_backend(instance, monkeypatch):
     monkeypatch.setattr(app.config.backend, 'selected_name', lambda: 'cpp')
+    write_style(instance / 'data' / 'custom_censor_style', 'invert', INVERT)
     client = {'features_to_censor': ['face'],
               'default_censor_config': {'censor_style': {'type': 'bar'}},
               'inverse_censor_style': {'type': 'custom', 'name': 'invert'}}
-    with pytest.raises(CensorConfigError, match=r'custom censor styles \(invert\) only work with the python'):
-        check_client_censor_config(client)
-    client['inverse_censor_style'] = {'type': 'custom, frost'}
-    with pytest.raises(CensorConfigError, match=r'\(frost\) only work with the python'):
+    with pytest.raises(app.config.CustomStyleBuildError, match=r"'invert' has no .*style.cpp \(it has a style.py"):
         check_client_censor_config(client)
     client['inverse_censor_style'] = {'type': 'blur'}
     check_client_censor_config(client)  # no custom style: fine
+
+
+def test_plugin_path_never_comes_from_the_config(instance):
+    client = {'features_to_censor': ['face'],
+              'default_censor_config': {'censor_style': {'type': 'custom, invert', 'plugin_path': '/tmp/evil.so'}}}
+    style = check_client_censor_config(client)['default_censor_config']['censor_style']
+    assert 'plugin_path' not in style  # python backend: no plugin
+
+
+def test_python_parser_can_skip_loading_style_py(styles_dir):
+    write_style(styles_dir, 'explodes', 'raise SystemExit("must not run")\n')
+    parsed = censor_config_from_dict(config(styles_dir, {'type': 'custom, explodes', 'radius': 2}),
+                                     load_custom_styles=False)
+    assert parsed.features_to_censor['face'].style == CsCustom('explodes', styles_dir, {'radius': 2})
+    with pytest.raises(RuntimeError, match='invalid custom style name'):
+        censor_config_from_dict(config(styles_dir, {'type': 'custom, ../x'}), load_custom_styles=False)
+
+
+def test_python_backend_hint_for_cpp_only_style(styles_dir):
+    (styles_dir / 'cpp_only').mkdir()
+    (styles_dir / 'cpp_only' / 'style.cpp').write_text('// nothing\n')
+    with pytest.raises(RuntimeError, match='only has a style.cpp'):
+        censor_config_from_dict(config(styles_dir, {'type': 'custom', 'name': 'cpp_only'}))
 
 
 @pytest.mark.parametrize('backend_name', ['python', 'cpp'])
@@ -263,7 +284,10 @@ def test_list_censor_styles(instance, tmp_path, backend_name):
     styles = instance / 'data' / 'custom_censor_style'
     write_style(styles, 'zebra', INVERT)
     write_style(styles, 'apple', INVERT)
-    (styles / 'no_style_py').mkdir()
+    (styles / 'apple' / 'style.cpp').write_text('// both\n')
+    (styles / 'cpp_only').mkdir()
+    (styles / 'cpp_only' / 'style.cpp').write_text('// cpp\n')
+    (styles / 'no_style_file').mkdir()
     pipeline = tmp_path / 'pipeline.yml'
     pipeline.write_text(f"backend: {backend_name}\nmodels: []\n")
     censor_config = tmp_path / 'censor_config.yml'
@@ -271,11 +295,10 @@ def test_list_censor_styles(instance, tmp_path, backend_name):
 
     usable, unusable = list_censor_styles(pipeline, censor_config)
     builtin = ['ai_remove', 'bar', 'blur', 'debug', 'pixel']
-    custom = ['custom, apple', 'custom, zebra']
     if backend_name == 'python':
-        assert (usable, unusable) == (builtin + custom, [])
+        assert (usable, unusable) == (builtin + ['custom, apple', 'custom, zebra'], ['custom, cpp_only'])
     else:
-        assert (usable, unusable) == (builtin, custom)
+        assert (usable, unusable) == (builtin + ['custom, apple', 'custom, cpp_only'], ['custom, zebra'])
 
 
 def test_list_censor_styles_uses_the_configs_custom_styles_dir(instance, tmp_path):

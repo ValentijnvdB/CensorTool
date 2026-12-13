@@ -11,6 +11,10 @@ Pick one with `backend:` in [pipeline.yml](pipeline_config.md#general-settings).
 `censor_core` is not installed, Censor Tool stops with an error instead of switching backends.
 `python main.py validate` shows which backend is used.
 
+[Custom censor styles](censor_config.md#custom-censor-styles) are the one difference: the python backend runs a
+style's `style.py`, the cpp backend a `style.cpp`, compiled by Censor Tool (needs censor_core 2.3 or newer and a
+C++ compiler).
+
 Results of the two can differ by a pixel here and there, not in what is detected or censored. They share the
 `cache/` folder but each keeps its own cache files, so switching backends detects everything again once.
 

@@ -244,7 +244,7 @@ def print_config_file(target: str, profile: str | None, config_file: str | None,
 
 def print_censor_styles(profile: str | None, censor_config_file: str | None, pipeline_file: str | None):
     """Print the censor styles the profile's backend can use, as written in a censor config, one per line after a
-    header line. Custom styles that need another backend are mentioned on stderr."""
+    header line. Custom styles that only the other backend can run are mentioned on stderr."""
     from app.config import list_censor_styles, resolve_profile_files
     _, censor_config_path, pipeline_path = resolve_profile_files(
         profile, censor_config_file=censor_config_file, pipeline_file=pipeline_file)
@@ -252,8 +252,8 @@ def print_censor_styles(profile: str | None, censor_config_file: str | None, pip
     print('ALL CENSOR STYLES:')
     print('\n'.join(styles), flush=True)
     if unusable:
-        print(f"Not available with this profile's backend (custom styles need 'backend: python'): "
-              f"{'; '.join(unusable)}", file=sys.stderr, flush=True)
+        print(f"Not available with this profile's backend (they only have the other backend's file: style.py for "
+              f"python, style.cpp for cpp): {'; '.join(unusable)}", file=sys.stderr, flush=True)
 
 
 def print_labels():

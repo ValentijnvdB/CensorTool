@@ -34,6 +34,7 @@ cache_root = instance_dir / 'cache'
 image_cache_path = cache_root / 'images'
 video_cache_path = cache_root / 'videos'
 trash_bin_cache_path = cache_root / 'trashbin'
+custom_styles_build_path = cache_root / 'custom_styles'  # compiled style.cpp plugins (cpp backend)
 
 model_root = instance_dir / 'models'
 

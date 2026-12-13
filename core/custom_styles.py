@@ -6,7 +6,7 @@ A style.py defines:
     censor(region, mask, options, context) -> ndarray | None      required
         region   a copy of the image inside the area's bounding rectangle (H x W x 3, uint8, BGR)
         mask     H x W uint8, 255 inside the area's outline, 0 outside
-        options  dict: the censor_style keys other than type and name
+        options  dict: the censor_style keys other than type and name (and plugin_path, used by the cpp backend)
         context  a StyleContext (the whole image, read-only, the rectangle, polygon, label and score)
         Return the censored region (same shape), or None after changing region in place. Only the pixels inside
         the mask are copied back into the image.
@@ -170,6 +170,8 @@ def load_style(styles_dir: Path, name: str) -> LoadedStyle:
     except OSError:
         available = available_styles(styles_dir)
         hint = f" Available: {', '.join(available)}." if available else ""
+        if (path.parent / 'style.cpp').is_file():
+            hint = " It only has a style.cpp, which the cpp backend runs; the python backend needs a style.py." + hint
         raise CustomStyleError(f"custom style '{name}' not found: no {path}.{hint}") from None
 
     with _lock:

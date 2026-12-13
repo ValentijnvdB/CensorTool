@@ -106,15 +106,16 @@ censor_style:
 | `pixel`     | `factor: <int>` (20)        | Pixelates the area. `20` turns a 200x400 region into 10x20 blocks. |
 | `ai_remove` | -                           | Inpaints the area with a ComfyUI workflow (e.g. to add clothing). Needs a running ComfyUI server and workflow, set in [config.yml](config.md#ai_remove-comfyui). Slow. |
 | `debug`     | `color: [R, G, B]`          | Draws the outline, label and score instead of censoring. For tuning configs. |
-| `custom`    | `name: <folder>`, any others | Your own Python code (also written as `type: "custom, <folder>"`), see [Custom censor styles](#custom-censor-styles). Python backend only. |
+| `custom`    | `name: <folder>`, any others | Your own code: `style.py` (python backend) and/or `style.cpp` (cpp backend). Also written as `type: "custom, <folder>"`. See [Custom censor styles](#custom-censor-styles). |
 
 Overlapping areas are drawn in the order `ai_remove`, `blur`, `pixel`, `bar`, so bars always end up on top. A
 custom style is drawn at its `PRIORITY` (default 15: after `pixel`, before `bar`).
 
 ### Custom censor styles
 
-Put a folder with a `style.py` in `data/custom_censor_style/` (or the folder set in `custom_styles_dir`) and use the
-folder name in a censor config. `python main.py get censor_styles -p <profile>` lists the styles the profile can use,
+Put a folder in `data/custom_censor_style/` (or the folder set in `custom_styles_dir`) and use the folder name in a
+censor config. The folder holds a `style.py` for the python backend, a `style.cpp` for the cpp backend, or both
+(the same style written twice, so a config works with either backend). `python main.py get censor_styles -p <profile>` lists the styles the profile can use,
 custom ones as `custom, <name>`. Every other key is handed to the style as its options:
 
 ```yaml
@@ -127,6 +128,8 @@ censor_style:
 `type: "custom, frosted_glass"` (as printed by `get censor_styles`) is the same as `type: custom` with
 `name: frosted_glass`.
 
+#### style.py (python backend)
+
 `style.py` defines:
 
 | Name                                  | Required | Description |
@@ -136,16 +139,54 @@ censor_style:
 | `inverse(image, options)`             | no       | Censors a copy of the whole image, so the style can be the `inverse_censor_style`. Return it or change it in place. |
 | `PRIORITY`                            | no       | Draw order, lower first (`ai_remove` 0, `blur` 5, `pixel` 10, `bar` 20, `debug` 100). Default 15. |
 
-An example to copy is in [examples/custom_censor_style/frosted_glass](examples/custom_censor_style/frosted_glass/style.py).
+`style.py` is reloaded when it changes. Helper modules it imports from its folder are not.
 
-- A missing style, a broken `style.py` or options that `validate` rejects make the config invalid. Unlike an
-  unknown built-in type, it does not fall back to `blur`. If `censor()` raises, the image or video fails, so
+#### style.cpp (cpp backend)
+
+With `backend: cpp`, CensorTool compiles `style.cpp` into a plugin that censor_core (2.3 or newer) loads. This
+needs a C++ compiler (`c++`, `g++` or `clang++` on the `PATH`, or the one in `CXX`), and works on Linux and macOS.
+The interface is plain C, in `censor_style_plugin.h` (shipped with censor_core, which documents every field):
+
+| Function | Required | Description |
+|----------|----------|-------------|
+| `int cs_censor(cs_image* region, const cs_mask* mask, const cs_options* options, const cs_context* context, char* error, int error_size)` | yes | Censor `region` in place: a copy of the area's bounding rectangle (BGR, rows `stride` bytes apart). Only the pixels inside `mask` end up in the image. `context` has the whole image (read-only), the rectangle, polygon, label and score. |
+| `int cs_validate(const cs_options* options, char* error, int error_size)` | no | Called when the config is loaded; return non-zero to reject the options. |
+| `int cs_inverse(cs_image* image, const cs_options* options, char* error, int error_size)` | no | Censor a copy of the whole image, so the style can be the `inverse_censor_style`. |
+| `int cs_priority(void)` | no | Draw order, as `PRIORITY` above. Default 15. |
+
+Declare them `extern "C"` and return 0 on success. On failure, write a message with
+`cs_set_error(error, error_size, "...")` and return non-zero. Read options with `cs_option_int`,
+`cs_option_double`, `cs_option_bool` or `cs_option` (the value as text); `options->keys` lists every key, for
+example to reject unknown ones.
+
+- The build is cached in `cache/custom_styles/`. It is rebuilt when `style.cpp`, a header or source file in its
+  folder, `build.yml`, the compiler or censor_core's plugin header changes. Compile errors are shown as a config
+  error.
+- When a build is used: configs read from a file are built when they are read, at startup and when
+  `censor_config.yml` changes. The HTTP server checks for changed sources on every request.
+- An optional `build.yml` in the folder adds compiler flags, for example to link a library:
+
+  ```yaml
+  cxxflags: [-O3, -march=native]   # before the source file
+  ldflags: [-lm]                   # after it
+  ```
+
+- A crash in a plugin (for example a write outside `region`) takes the whole program down. Python styles only
+  fail the image.
+- The Docker image doesn't include a compiler.
+
+#### For both
+
+An example of both files to copy is in [examples/custom_censor_style/frosted_glass](examples/custom_censor_style/frosted_glass/).
+
+- A missing style, a broken style or options that the style rejects make the config invalid. Unlike an unknown
+  built-in type, a custom style never falls back to `blur`. If censoring fails, the image or video fails, so
   nothing is left uncensored.
-- `style.py` is reloaded when it changes. Helper modules it imports from its folder are not.
-- Several images are censored at the same time, so `censor()` must be thread-safe.
-- Custom styles only work with `backend: python`. With `backend: cpp` a config that uses one is rejected.
+- A style without the file for the profile's backend is rejected. `get censor_styles` only lists the styles the
+  profile's backend can run.
+- Several images are censored at the same time, so the code must be thread-safe.
 - A style is code that the program runs with your permissions: only put styles you trust in the folder. HTTP
-  clients can pick a style by name, but they can't change the folder.
+  clients can pick a style by name, but they can't change the folder or the plugin that is loaded.
 
 ## Shapes
 
