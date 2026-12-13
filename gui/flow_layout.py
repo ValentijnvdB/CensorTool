@@ -26,6 +26,7 @@ class FlowLayout(QLayout):
         self.max_height_scale = max_height_scale
         self.scale: Optional[float] = None
         self.height_factor = 1.0  # with a scale: the tiles' height is item_size's times scale times this
+        self.max_item_height: Optional[int] = None  # with a scale: the tiles are never taller than this
         self.setContentsMargins(0, 0, 0, 0)
 
     def addItem(self, item: QLayoutItem) -> None:  # noqa: N802 (Qt names)
@@ -86,7 +87,10 @@ class FlowLayout(QLayout):
         item_width = (width - (columns - 1) * spacing) // columns
         if scale:
             item_width = max(smallest, min(item_width, int(smallest * self.FILL_STRETCH)))
-            return QSize(item_width, int(base.height() * scale * height_factor)), columns
+            height = int(base.height() * scale * height_factor)
+            if self.max_item_height is not None:
+                height = min(height, self.max_item_height)
+            return QSize(item_width, height), columns
         item_width = max(base.width(), min(item_width, int(base.width() * self.max_scale)))
         grow = item_width / base.width()
         return QSize(item_width, int(base.height() * min(grow, self.max_height_scale))), columns

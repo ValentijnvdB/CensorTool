@@ -73,7 +73,8 @@ half a second, without a restart.
 - **Sidebar**: the settings of the selected feature's style; under **Shape**, the shape of the censored area and
   **Clip to**; the border and overlay settings; and under **Advanced** the minimum probability and the safety
   margins. Clip to lists the labels of segmentation models (such as `BODY`); without a segmentation model in the
-  profile it is not available. The sidebar can be collapsed.
+  profile it is not available. The sidebar can be collapsed, and made wider or narrower by dragging its left
+  edge; it keeps that width when the window is resized.
 - **Copy**: copies settings from the selected feature to another one. Select the source, press **Copy**, then click
   the target. **Esc** or pressing Copy again cancels. By default everything is copied; right-click Copy to choose
   what (style, border, overlay, inverse, shape and advanced settings). The choice is remembered.
@@ -85,7 +86,11 @@ half a second, without a restart.
     picture** and **Censor style name**. Hidden background pictures are kept, and
     come back when switched on again.
 
-The tiles grow with the window, as long as they all fit; a small window scrolls.
+A bar between the feature tiles and the censor style tiles divides the height between them: drag it to give one
+more room. Until it is dragged, the style tiles get the height they need and the feature tiles the rest. In each
+part the tiles grow to fill it, spread over as many rows as gives the largest tiles without making them much taller
+than wide; a part that is too small scrolls on its own. The Border, Overlay and Inverse tiles stay on one row and are
+as tall as the style tiles, up to a maximum: any height beyond that goes to the style tiles. The sidebar's width and the bar's place are remembered.
 
 ## Profile settings
 

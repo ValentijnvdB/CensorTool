@@ -21,6 +21,10 @@ class GuiState:
     copy_parts: list[str] = field(default_factory=lambda: list(COPY_PARTS))
     hide_disabled: bool = False
     sidebar_collapsed: bool = False
+    sidebar_width: int = 340  # the censor config window's sidebar, as dragged
+    # the share of the height for the feature tiles (the rest: the style tiles); None: not set, the style tiles
+    # get what they need
+    tile_split: Optional[float] = None
     # what the feature tiles show (General settings, for every profile)
     show_backgrounds: bool = True        # on the feature tiles
     show_style_backgrounds: bool = True  # on the style, border, overlay and inverse tiles
@@ -48,6 +52,12 @@ class GuiState:
         for key in ('hide_disabled', 'sidebar_collapsed') + DISPLAY_KEYS:
             if isinstance(d.get(key), bool):
                 setattr(state, key, d[key])
+        width = d.get('sidebar_width')
+        if isinstance(width, int) and not isinstance(width, bool):
+            state.sidebar_width = min(max(width, 280), 700)
+        split = d.get('tile_split')
+        if isinstance(split, (int, float)) and not isinstance(split, bool) and split == split:
+            state.tile_split = min(max(float(split), 0.15), 0.85)
         return state
 
 

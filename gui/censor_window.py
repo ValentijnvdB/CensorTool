@@ -10,7 +10,8 @@ from typing import Callable, Optional
 from PySide6.QtCore import QEvent, QMimeData, QPoint, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QDrag, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QFrame, QHBoxLayout, QInputDialog, QLabel,
-                               QMenu, QMessageBox, QPushButton, QScrollArea, QVBoxLayout, QWidget, QWidgetAction)
+                               QMenu, QMessageBox, QPushButton, QScrollArea, QVBoxLayout, QWidget,
+                               QWidgetAction)
 
 from gui import theme
 from gui.flow_layout import FlowLayout
@@ -21,14 +22,16 @@ from gui.model.state import GuiState
 from gui.session import ProfileSession
 from gui.style_swatch import swatch as style_swatch
 from gui.styles import StyleCatalog, style_title
-from gui.widgets import OptionForm, Tile, ToggleSwitch
+from gui.widgets import LineSplitter, OptionForm, Tile, ToggleSwitch
 
 FEATURE_TILE = QSize(200, 72)
 STYLE_TILE = QSize(132, 58)
-EXTRA_TILE = QSize(200, 72)
-TILE_MAX_SCALE = 1.7  # tiles grow up to this when there is room for all of them
-FEATURE_MAX_TALL = 1.65  # feature tiles first get up to this much taller (200x72 to about 200x120, 5:3)
-SIDEBAR_WIDTH = (320, 460)  # min and max; about 30% of the window in between
+EXTRA_TILE = QSize(200, STYLE_TILE.height())  # as tall as the style tiles (both rows scale alike)
+EXTRA_MAX_HEIGHT = 96  # the border, overlay and inverse tiles: the style tiles get the rest of the height
+FILL_MAX_TALL = 4.0  # tiles get taller to fill their part's height, up to this times their height
+FEATURE_MAX_TALL = 1.65  # the feature tiles' shape: this much taller than their smallest (about 5:3)
+SIDEBAR_WIDTH = (280, 700)  # what the sidebar can be dragged to (it keeps its width when the window resizes)
+TILE_SPLIT = (0.15, 0.85)  # the share of the height the feature tiles can get (the rest: the style tiles)
 COPY_PART_TITLES = {'style': 'Censor style', 'border': 'Border', 'overlay': 'Overlay', 'inverse': 'Inverse',
                     'advanced': 'Shape and advanced settings'}
 SHAPE_KEYS = ('shape', 'clip_to')  # shown in their own section, above the Advanced settings
@@ -272,8 +275,15 @@ class CensorConfigWindow(QWidget):
         outer = QHBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
-        outer.addWidget(self._build_main(), 1)
-        outer.addWidget(self._build_sidebar())
+        # the tiles and the sidebar, with a handle between them; only the tiles grow with the window
+        self.splitter = LineSplitter(Qt.Horizontal)
+        self.splitter.addWidget(self._build_main())
+        self.splitter.addWidget(self._build_sidebar())
+        self.splitter.setStretchFactor(0, 1)
+        self.splitter.setStretchFactor(1, 0)
+        self.splitter.setSizes([10000, self.state.sidebar_width])
+        self.splitter.splitterMoved.connect(self._sidebar_moved)
+        outer.addWidget(self.splitter, 1)
         self.expand_button = QPushButton('⇤')
         self.expand_button.setObjectName('flat')
         self.expand_button.setToolTip('Show the settings')
@@ -287,17 +297,33 @@ class CensorConfigWindow(QWidget):
 
     # ------------------------------------------------------------ building
 
-    def _build_main(self) -> QWidget:
+    @staticmethod
+    def _section(margins: tuple[int, int, int, int]) -> tuple[QScrollArea, QVBoxLayout]:
+        """A part of the page that scrolls on its own when its tiles do not fit."""
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.NoFrame)
-        self.main_scroll = scroll
         page = QWidget()
         page.setObjectName('page')
-        root = QVBoxLayout(page)
-        root.setContentsMargins(28, 22, 22, 22)
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(*margins)
+        layout.setSpacing(12)
+        scroll.setWidget(page)
+        return scroll, layout
+
+    def _build_main(self) -> QWidget:
+        """The header (fixed), then the feature tiles and the style tiles, with a handle between them."""
+        main = QWidget()
+        main.setObjectName('page')
+        main.setAttribute(Qt.WA_StyledBackground)
+        main_layout = QVBoxLayout(main)
+        main_layout.setContentsMargins(0, 0, 0, 0)
+        main_layout.setSpacing(0)
+        top = QWidget()
+        root = QVBoxLayout(top)
+        root.setContentsMargins(28, 22, 22, 8)
         root.setSpacing(12)
-        self.page_layout = root
+        main_layout.addWidget(top)
 
         header = QHBoxLayout()
         header.addWidget(_label('Features', 'h1'))
@@ -348,12 +374,14 @@ class CensorConfigWindow(QWidget):
         self.labels_note.hide()
         root.addWidget(self.labels_note)
 
+        self.feature_scroll, feature_layout = self._section((28, 4, 22, 10))
         self.feature_box = FeatureBox()
         self.feature_box.dropped.connect(self._move_feature)
         self.feature_flow = FlowLayout(self.feature_box, item_size=FEATURE_TILE)
-        root.addWidget(self.feature_box)
+        feature_layout.addWidget(self.feature_box)
+        feature_layout.addStretch(1)
 
-        root.addSpacing(8)
+        self.style_scroll, root = self._section((28, 10, 22, 22))
         self.style_header = _label('Censor style', 'h2')
         root.addWidget(self.style_header)
         self.style_box = QWidget()
@@ -362,8 +390,9 @@ class CensorConfigWindow(QWidget):
 
         root.addSpacing(8)
         extras_box = QWidget()
-        extras = FlowLayout(extras_box, item_size=EXTRA_TILE)  # the same size as the feature tiles
+        extras = FlowLayout(extras_box, item_size=EXTRA_TILE)
         self.extras_flow = extras
+        extras.max_item_height = EXTRA_MAX_HEIGHT
         self.border_tile = SwitchTile('Border', EXTRA_TILE, checkable=False)
         self.border_tile.switched.connect(lambda on: self._set_extra('border_enabled', on))
         self.border_tile.clicked.connect(lambda: self.border_tile.switch.toggle())
@@ -382,75 +411,169 @@ class CensorConfigWindow(QWidget):
             extras.addWidget(tile)
         root.addWidget(extras_box)
         root.addStretch(1)
-        scroll.setWidget(page)
-        scroll.viewport().installEventFilter(self)
+
+        self.tile_splitter = LineSplitter(Qt.Vertical)
+        self.tile_splitter.addWidget(self.feature_scroll)
+        self.tile_splitter.addWidget(self.style_scroll)
+        self.tile_splitter.splitterMoved.connect(self._tiles_moved)
+        self.tile_splitter.installEventFilter(self)
+        main_layout.addWidget(self.tile_splitter, 1)
+        for scroll in (self.feature_scroll, self.style_scroll):
+            scroll.viewport().installEventFilter(self)
         self._fit_timer = QTimer(self)
         self._fit_timer.setSingleShot(True)
         self._fit_timer.timeout.connect(self._fit_tiles)
-        return scroll
+        return main
 
     # ------------------------------------------------------------ tile size
 
     def eventFilter(self, obj, event) -> bool:  # noqa: N802
-        if obj is self.main_scroll.viewport() and event.type() == QEvent.Resize:
-            self._schedule_fit()
+        if event.type() == QEvent.Resize:
+            if obj is self.tile_splitter:
+                self._apply_tile_split()
+            elif obj in (self.feature_scroll.viewport(), self.style_scroll.viewport()):
+                self._schedule_fit()
         return super().eventFilter(obj, event)
+
+    # ------------------------------------------------------------ the handles (sidebar width, tile split)
+
+    def _sidebar_moved(self, _pos: int = 0, _index: int = 0) -> None:
+        width = self.splitter.sizes()[1]
+        if width > 0:
+            self.state.sidebar_width = width
+            self.save_state()
+
+    def _apply_tile_split(self) -> None:
+        """
+        Divide the height between the feature and the style tiles as the user set it; until then the style tiles
+        get what they need at their smallest and the feature tiles the rest.
+        """
+        total = sum(self.tile_splitter.sizes())
+        if total <= 0:
+            return
+        share = self.state.tile_split
+        if share is None:
+            needed = self._needed_height(self.style_scroll, (self.style_flow, self.extras_flow))
+            share = 1 - needed / total if needed else 0.6
+        share = min(max(share, TILE_SPLIT[0]), TILE_SPLIT[1])
+        top = round(total * share)
+        if abs(self.tile_splitter.sizes()[0] - top) > 1:
+            self.tile_splitter.setSizes([top, total - top])
+
+    def _tiles_moved(self, _pos: int = 0, _index: int = 0) -> None:
+        sizes = self.tile_splitter.sizes()
+        if sum(sizes) > 0:
+            self.state.tile_split = min(max(sizes[0] / sum(sizes), TILE_SPLIT[0]), TILE_SPLIT[1])
+            self.save_state()
+
+    # ------------------------------------------------------------ tile size
 
     def _schedule_fit(self) -> None:
         self._fit_timer.start(0)
 
     def _fit_tiles(self) -> None:
         """
-        Use the visible height: first the feature tiles get taller (up to FEATURE_MAX_TALL, roomier for a background
-        picture), then all tiles larger (up to TILE_MAX_SCALE), as long as all of them fit; as many columns as fit
-        the width. When they do not fit at their smallest size, the page scrolls.
+        Fill each part: with the number of columns that gives the largest tiles of a good shape (the feature tiles
+        FEATURE_MAX_TALL times taller than their smallest, roomier for a background picture), as tall as fills the
+        part's height. A part whose tiles do not fit at their smallest size scrolls.
         """
-        flows = (self.feature_flow, self.style_flow, self.extras_flow)
-        viewport = self.main_scroll.viewport()
-        margins = self.page_layout.contentsMargins()
+        self._fit_section(self.feature_scroll, (self.feature_flow,), tall=True)
+        self._fit_section(self.style_scroll, (self.style_flow, self.extras_flow), tall=False)
+
+    @staticmethod
+    def _measure(scroll: QScrollArea, flows: tuple) -> tuple[int, int]:
+        """(the width inside a part, the height of everything in it but the tiles: header, margins)."""
+        viewport = scroll.viewport()
+        layout = scroll.widget().layout()
+        margins = layout.contentsMargins()
         inner = viewport.width() - margins.left() - margins.right()
-        if inner <= 0:
-            return
         for flow in flows:
             flow.invalidate()
-        self.page_layout.invalidate()
-        # everything else on the page (headers, buttons, banner, margins) does not depend on the tile size
-        fixed = self.page_layout.heightForWidth(viewport.width()) - sum(
+        layout.invalidate()
+        fixed = layout.heightForWidth(viewport.width()) - sum(
             flow.grid_height(inner, flow.scale or 1.0) for flow in flows)
+        return inner, fixed
 
-        def fits(scale: float, tall: float) -> bool:
-            heights = (flow.grid_height(inner, scale, tall if flow is self.feature_flow else 1.0) for flow in flows)
+    def _needed_height(self, scroll: QScrollArea, flows: tuple) -> int:
+        """The height a part needs for its tiles at their smallest (0 if not known yet)."""
+        inner, fixed = self._measure(scroll, flows)
+        if inner <= 0:
+            return 0
+        frame = scroll.height() - scroll.viewport().height()
+        return fixed + sum(flow.grid_height(inner, 1.0, 1.0) for flow in flows) + frame
+
+    def _fit_section(self, scroll: QScrollArea, flows: tuple, tall: bool) -> None:
+        viewport = scroll.viewport()
+        layout = scroll.widget().layout()
+        inner, fixed = self._measure(scroll, flows)
+        if inner <= 0:
+            return
+
+        # the other grids (the border, overlay and inverse tiles) keep their columns: they get only as wide as that
+        # allows, and as tall as the first grid's tiles
+        def widest(flow) -> float:
+            columns = flow.grid_item_size(inner, 1.0, 1.0)[1]
+            return max(1.0, (inner - (columns - 1) * flow._spacing) / columns / flow.item_size.width() - 0.001)
+        keep = [None] + [widest(flow) for flow in flows[1:]]
+
+        def sizes(scale: float, factor: float) -> list:
+            """(scale, height factor) for each grid."""
+            out = []
+            for flow, most in zip(flows, keep):
+                own = scale if most is None else min(scale, most)
+                high = factor * scale * flows[0].item_size.height() / flow.item_size.height()
+                out.append((own, high / own))
+            return out
+
+        def fits(scale: float, factor: float) -> bool:
+            heights = (flow.grid_height(inner, *size) for flow, size in zip(flows, sizes(scale, factor)))
             return fixed + sum(heights) <= viewport.height()
 
         def largest(low: float, high: float, ok) -> float:
             """The largest value in low..high for which ok(value) (ok(low) is true)."""
             if ok(high):
                 return high
-            for _ in range(12):
+            for _ in range(20):
                 middle = (low + high) / 2
                 low, high = (middle, high) if ok(middle) else (low, middle)
             return low
 
-        if not fits(1.0, 1.0):
-            scale, tall = 1.0, 1.0
-        else:
-            tall = largest(1.0, FEATURE_MAX_TALL, lambda t: fits(1.0, t))
-            scale = largest(1.0, TILE_MAX_SCALE, lambda s: fits(s, tall)) if tall == FEATURE_MAX_TALL else 1.0
-        if all(flow.scale is not None and abs(flow.scale - scale) < 0.005 for flow in flows) and \
-                abs(self.feature_flow.height_factor - tall) < 0.005:
+        # For each number of columns (of the first grid): the widest tiles for it, as tall as fills the part. Keep
+        # the one whose tiles are largest without getting taller than their shape (more columns when alike).
+        ideal = FEATURE_MAX_TALL if tall else 1.0  # the shape: this times as tall as item_size's
+        main = flows[0]
+        base, spacing = main.item_size, main._spacing
+        scale, factor, best = 1.0, 1.0, 0.0
+        if fits(1.0, 1.0):
+            for columns in range(main.grid_item_size(inner, 1.0, 1.0)[1], 0, -1):
+                width = (inner - (columns - 1) * spacing) / columns
+                tried = max(1.0, width / base.width() - 0.001)
+                if main.grid_item_size(inner, tried, 1.0)[1] != columns:
+                    continue
+                lowest = 1.0 / tried  # never lower than item_size's height
+                if not fits(tried, lowest):
+                    continue
+                tall_by = largest(lowest, FILL_MAX_TALL, lambda t: fits(tried, t))
+                size = tried * min(1.0, tall_by / ideal)
+                if size > best * 1.01:
+                    scale, factor, best = tried, tall_by, size
+        chosen = sizes(scale, factor)
+        if all(flow.scale is not None and abs(flow.scale - own) < 0.005 and abs(flow.height_factor - high) < 0.005
+               for flow, (own, high) in zip(flows, chosen)):
             return
-        for flow in flows:
-            flow.scale = scale
+        for flow, (own, high) in zip(flows, chosen):
+            flow.scale = own
+            flow.height_factor = high
             flow.invalidate()
-        self.feature_flow.height_factor = tall
-        self.page_layout.invalidate()
-        self.main_scroll.widget().updateGeometry()
+        layout.invalidate()
+        scroll.widget().updateGeometry()
 
     def _build_sidebar(self) -> QWidget:
         self.sidebar = QFrame()
-        self.sidebar.setFixedWidth(SIDEBAR_WIDTH[0])
-        self.sidebar.setStyleSheet(f"QFrame#sidebar {{ background: {theme.SURFACE};"
-                                   f" border-left: 1px solid {theme.BORDER}; }}")
+        self.sidebar.setMinimumWidth(SIDEBAR_WIDTH[0])
+        self.sidebar.setMaximumWidth(SIDEBAR_WIDTH[1])
+        # (the line on its left is the splitter's handle)
+        self.sidebar.setStyleSheet(f"QFrame#sidebar {{ background: {theme.SURFACE}; }}")
         self.sidebar.setObjectName('sidebar')
         layout = QVBoxLayout(self.sidebar)
         layout.setContentsMargins(0, 10, 0, 0)
@@ -1048,10 +1171,6 @@ class CensorConfigWindow(QWidget):
             self._load_catalog()
             self._rebuild_style_tiles()
             self._update_selection()
-
-    def resizeEvent(self, event) -> None:  # noqa: N802
-        super().resizeEvent(event)
-        self.sidebar.setFixedWidth(max(SIDEBAR_WIDTH[0], min(int(self.width() * 0.3), SIDEBAR_WIDTH[1])))
 
     def closeEvent(self, event) -> None:  # noqa: N802
         self._cancel_copy()

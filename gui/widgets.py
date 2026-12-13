@@ -8,7 +8,7 @@ import yaml
 
 from PySide6.QtCore import QEasingCurve, QPropertyAnimation, QRectF, QSize, Qt, Signal, Property
 from PySide6.QtGui import QColor, QPainter
-from PySide6.QtWidgets import (QAbstractButton, QCheckBox, QColorDialog, QComboBox, QDoubleSpinBox, QFileDialog,
+from PySide6.QtWidgets import (QSplitter, QSplitterHandle, QAbstractButton, QCheckBox, QColorDialog, QComboBox, QDoubleSpinBox, QFileDialog,
                                QFormLayout, QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton, QSizePolicy, QSpinBox,
                                QVBoxLayout, QWidget, QWidgetAction)
 
@@ -75,6 +75,73 @@ class ToggleSwitch(QAbstractButton):
         p.setBrush(QColor('white'))
         d = h - 6
         p.drawEllipse(QRectF(x0 + 3 + (w - d - 6) * t, y0 + 3, d, d))
+
+
+class LineHandle(QSplitterHandle):
+    """
+    A splitter handle drawn as a thin line; blue and wider on hover or drag. With a handle width of 1, Qt grabs a few
+    pixels on each side of the line too (its contents margins, over the neighbours) and masks the painting to the
+    line: the mask is lifted while the handle is active.
+    """
+
+    def __init__(self, orientation, parent):
+        super().__init__(orientation, parent)
+        self.setAttribute(Qt.WA_Hover)
+        self._active = False
+        self._dragging = False
+
+    def _set_active(self, active: bool) -> None:
+        if active != self._active:
+            self._active = active
+            self._apply_mask()
+            self.update()
+
+    def _apply_mask(self) -> None:
+        from PySide6.QtGui import QRegion
+        self.setMask(QRegion(self.rect() if self._active else self.contentsRect()))
+
+    def enterEvent(self, event) -> None:  # noqa: N802
+        self._set_active(True)
+        super().enterEvent(event)
+
+    def leaveEvent(self, event) -> None:  # noqa: N802
+        self._set_active(self._dragging)
+        super().leaveEvent(event)
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        self._dragging = True
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+        self._dragging = False
+        self._set_active(self.underMouse())
+        super().mouseReleaseEvent(event)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)  # (sets the margins and the mask)
+        self._apply_mask()
+        self.raise_()  # the grab area lies over the neighbours
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        painter = QPainter(self)
+        line = self.contentsRect()  # the line itself, between the grab margins
+        if self._active:
+            painter.fillRect(self.rect(), QColor(theme.ACCENT))
+        else:
+            painter.fillRect(line, QColor(theme.BORDER))
+        painter.end()
+
+
+class LineSplitter(QSplitter):
+    """A QSplitter whose handles are thin lines (LineHandle)."""
+
+    def __init__(self, orientation, parent: Optional[QWidget] = None):
+        super().__init__(orientation, parent)
+        self.setHandleWidth(1)
+        self.setChildrenCollapsible(False)
+
+    def createHandle(self) -> QSplitterHandle:  # noqa: N802
+        return LineHandle(self.orientation(), self)
 
 
 class Tile(QPushButton):

@@ -353,12 +353,16 @@ def test_tiles_grow_to_fill_the_window_and_never_shrink(censor_window):
     for size in ((700, 500), (1000, 700), (1400, 900), (2000, 1300)):
         w.resize(*size)
         _settle()
-        scales.append(w.feature_flow.scale)
-        assert w.style_flow.scale == w.extras_flow.scale == w.feature_flow.scale
-    assert scales[0] == 1.0                  # too small: the smallest tiles, and the page scrolls
-    assert scales == sorted(scales)          # a larger window never gives smaller tiles
-    assert scales[-1] > 1.0
-    assert not w.main_scroll.verticalScrollBar().isVisible()  # everything fits when there is room
+        scales.append((w.feature_flow.scale * w.feature_flow.height_factor, w.style_flow.scale))
+        style = next(iter(w.style_tiles.values()))
+        assert w.border_tile.height() <= style.height()  # never taller than the style tiles
+    assert scales[0] == (1.0, 1.0)           # too small: the smallest tiles, and the parts scroll
+    features = [s[0] for s in scales]        # a larger window never gives smaller feature tiles
+    assert features == sorted(features) and features[-1] > 1.0
+    # until the handle is dragged, the style part gets the height it needs (at least 15%): its tiles fit
+    assert all(s[1] >= 1.0 for s in scales), scales
+    for scroll in (w.feature_scroll, w.style_scroll):  # everything fits when there is room
+        assert not scroll.verticalScrollBar().isVisible()
 
 
 # ---------------------------------------------------------------- profile settings
@@ -646,19 +650,22 @@ def test_feature_tile_background_upload_edit_remove(censor_window, tmp_path, mon
     assert not stored.exists()  # no feature uses it any more
 
 
-def test_feature_tiles_get_taller_when_there_is_room(censor_window):
+def test_tiles_use_more_rows_rather_than_grow_tall(censor_window):
     from gui.censor_window import FEATURE_MAX_TALL, FEATURE_TILE
     w = censor_window
     w.show()
-    w.resize(1100, 560)
-    wait_until(lambda: w.feature_flow.scale is not None)
-    short = w.feature_tiles['face'].height()
-    w.resize(1100, 1000)  # 4 features: room to spare
-    wait_until(lambda: w.feature_flow.height_factor == FEATURE_MAX_TALL)
-    wait_until(lambda: w.feature_tiles['face'].height() > short)
-    tile, style = w.feature_tiles['face'], next(iter(w.style_tiles.values()))
-    assert tile.height() / tile.width() > FEATURE_TILE.height() / FEATURE_TILE.width() * 1.3  # another shape
-    assert style.height() < tile.height() * 0.7  # the style tiles stay low
+    w.resize(1600, 900)
+    _settle()
+    w.tile_splitter.setSizes([520, 300])  # 4 features in a wide part with height to spare
+    w._tiles_moved()
+    _settle()
+    tiles = [w.feature_tiles[name] for name in w.feature_tiles if w.feature_tiles[name].isVisible()]
+    assert len({tile.y() for tile in tiles}) > 1  # not all on one row
+    tile = tiles[0]
+    assert tile.width() > FEATURE_TILE.width() * 1.5  # wider
+    assert tile.height() / tile.width() <= FEATURE_TILE.height() / FEATURE_TILE.width() * FEATURE_MAX_TALL * 1.05
+    # the border, overlay and inverse tiles stay on one row
+    assert w.border_tile.y() == w.overlay_tile.y() == w.inverse_tile.y()
 
 
 def test_general_settings_choose_what_the_tiles_show(censor_window, tmp_path, monkeypatch):
@@ -741,3 +748,81 @@ def test_style_and_extra_tiles_get_pictures(censor_window, tmp_path, monkeypatch
     w.style_tiles['pixel'].backgroundRequested.emit('remove')
     assert 'pixel' not in w.config.style_backgrounds and not pixel_file.exists()
     assert backgrounds.image_path(w.session.profile, w.config.extra_backgrounds['border']).is_file()  # still used
+
+
+
+def test_the_handles_are_remembered(censor_window):
+    w = censor_window
+    saved = []
+    w.save_state = lambda: saved.append(True)
+    w.show()
+    w.resize(1200, 800)
+    _settle()
+    assert w.splitter.sizes()[1] == w.state.sidebar_width == 340
+    w.splitter.setSizes([700, 480])
+    w._sidebar_moved()
+    w.resize(1600, 900)  # a larger window: only the tiles grow
+    _settle()
+    assert w.splitter.sizes()[1] == w.state.sidebar_width == 480
+    w.tile_splitter.setSizes([200, 400])
+    w._tiles_moved()
+    share = w.state.tile_split
+    assert share == pytest.approx(1 / 3, abs=0.01)
+    w.resize(1600, 1200)
+    _settle()
+    sizes = w.tile_splitter.sizes()
+    assert sizes[0] / sum(sizes) == pytest.approx(share, abs=0.01)  # the same share of a taller window
+    assert len(saved) == 2
+
+
+def test_handle_state_is_read_safely():
+    from gui.model.state import GuiState
+    assert GuiState.from_dict({'sidebar_width': 5000, 'tile_split': 2}).sidebar_width == 700
+    assert GuiState.from_dict({'tile_split': 2}).tile_split == 0.85
+    assert GuiState.from_dict({'tile_split': 'half', 'sidebar_width': True}) == GuiState()
+
+
+
+def test_line_handles_are_thin_until_hovered(app):
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QLabel
+    from gui.widgets import LineSplitter
+    for orientation in (Qt.Vertical, Qt.Horizontal):
+        splitter = LineSplitter(orientation)
+        for text in 'ab':
+            splitter.addWidget(QLabel(text))
+        splitter.resize(300, 200)
+        splitter.show()
+        _settle()
+        handle = splitter.handle(1)
+        long_side = max(handle.geometry().width(), handle.geometry().height())
+        assert min(handle.geometry().width(), handle.geometry().height()) >= 5  # grabbed over a few pixels
+        assert handle.testAttribute(Qt.WA_MouseNoMask)
+        assert sorted(handle.mask().boundingRect().size().toTuple()) == [1, long_side]  # a line
+        handle._set_active(True)
+        assert sorted(handle.mask().boundingRect().size().toTuple())[0] >= 5  # a wider bar
+        handle._set_active(False)
+        assert sorted(handle.mask().boundingRect().size().toTuple())[0] == 1
+        splitter.close()
+
+
+def test_tiles_fill_their_part(censor_window):
+    w = censor_window
+    w.show()
+    w.resize(900, 900)  # two rows in each part: filling stays within FILL_MAX_TALL
+    _settle()
+    w.tile_splitter.setSizes([360, 470])
+    w._tiles_moved()
+    _settle()
+    for scroll in (w.feature_scroll, w.style_scroll):
+        needed = scroll.widget().layout().heightForWidth(scroll.viewport().width())
+        assert scroll.viewport().height() - 12 <= needed <= scroll.viewport().height()  # full, no scrolling
+    from gui.censor_window import EXTRA_MAX_HEIGHT
+    style = next(iter(w.style_tiles.values()))
+    assert w.border_tile.height() <= min(EXTRA_MAX_HEIGHT, style.height())  # never taller than the styles
+    w.resize(1400, 1000)
+    _settle()
+    w.tile_splitter.setSizes([300, 600])
+    w._tiles_moved()
+    _settle()
+    assert w.border_tile.height() == EXTRA_MAX_HEIGHT < style.height()  # the style tiles get the rest
