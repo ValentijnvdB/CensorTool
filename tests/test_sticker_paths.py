@@ -122,6 +122,11 @@ def comfy(monkeypatch):
     return {'comfy_host': 'comfy.local', 'comfy_port': 8188, 'comfy_workflow': 'data/workflow.json'}
 
 
+def resolved(comfy):
+    """The settings as they end up in the censor style: a relative workflow is relative to the instance folder."""
+    return {**comfy, 'comfy_workflow': str(app.config.constants.instance_dir / comfy['comfy_workflow'])}
+
+
 def ai_remove_config(**style):
     return {'features_to_censor': ['face', 'eyes'],
             'default_censor_config': {'censor_style': {'type': 'ai_remove', **style}},
@@ -131,8 +136,8 @@ def ai_remove_config(**style):
 
 def test_missing_comfy_settings_are_filled_in(comfy):
     c = apply_comfy_settings(ai_remove_config(), override=False)
-    assert c['default_censor_config']['censor_style'] == {'type': 'ai_remove', **comfy}
-    assert c['feature_overrides']['face']['censor_style'] == {'type': 'ai_remove', **comfy}
+    assert c['default_censor_config']['censor_style'] == {'type': 'ai_remove', **resolved(comfy)}
+    assert c['feature_overrides']['face']['censor_style'] == {'type': 'ai_remove', **resolved(comfy)}
     assert c['feature_overrides']['eyes']['censor_style'] == {'type': 'bar'}
 
 
@@ -144,8 +149,9 @@ def test_comfy_settings_in_the_file_are_kept(comfy):
 def test_client_comfy_settings_are_replaced(project, comfy):
     c = check_client_censor_config(ai_remove_config(comfy_host='evil.example', comfy_port=1,
                                                     comfy_workflow='/home/me/.ssh/id_rsa'))
-    assert c['default_censor_config']['censor_style'] == {'type': 'ai_remove', **comfy}
-    assert c['feature_overrides']['face']['censor_style'] == {'type': 'ai_remove', **comfy}
+    assert c['default_censor_config']['censor_style'] == {'type': 'ai_remove', **resolved(comfy)}
+    assert c['feature_overrides']['face']['censor_style'] == {'type': 'ai_remove', **resolved(comfy)}
+    assert c['default_censor_config']['censor_style']['comfy_workflow'] == str(project / 'data' / 'workflow.json')
 
 
 def test_client_sticker_paths_are_checked(project, comfy):
