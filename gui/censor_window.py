@@ -416,7 +416,8 @@ class CensorConfigWindow(QWidget):
         self.tile_splitter.addWidget(self.feature_scroll)
         self.tile_splitter.addWidget(self.style_scroll)
         self.tile_splitter.splitterMoved.connect(self._tiles_moved)
-        self.tile_splitter.installEventFilter(self)
+        # (after the splitter's own resize: an event filter would see the old sizes)
+        self.tile_splitter.resized.connect(self._apply_tile_split)
         main_layout.addWidget(self.tile_splitter, 1)
         for scroll in (self.feature_scroll, self.style_scroll):
             scroll.viewport().installEventFilter(self)
@@ -429,9 +430,7 @@ class CensorConfigWindow(QWidget):
 
     def eventFilter(self, obj, event) -> bool:  # noqa: N802
         if event.type() == QEvent.Resize:
-            if obj is self.tile_splitter:
-                self._apply_tile_split()
-            elif obj in (self.feature_scroll.viewport(), self.style_scroll.viewport()):
+            if obj in (self.feature_scroll.viewport(), self.style_scroll.viewport()):
                 self._schedule_fit()
         return super().eventFilter(obj, event)
 
@@ -481,25 +480,31 @@ class CensorConfigWindow(QWidget):
         self._fit_section(self.style_scroll, (self.style_flow, self.extras_flow), tall=False)
 
     @staticmethod
-    def _measure(scroll: QScrollArea, flows: tuple) -> tuple[int, int]:
-        """(the width inside a part, the height of everything in it but the tiles: header, margins)."""
-        viewport = scroll.viewport()
+    def _measure(scroll: QScrollArea, flows: tuple, width: Optional[int] = None) -> tuple[int, int]:
+        """
+        (the width inside a part, the height of everything in it but the tiles: header, margins), for the width of
+        its page (default: its viewport's).
+        """
+        width = scroll.viewport().width() if width is None else width
         layout = scroll.widget().layout()
         margins = layout.contentsMargins()
-        inner = viewport.width() - margins.left() - margins.right()
-        for flow in flows:
-            flow.invalidate()
-        layout.invalidate()
-        fixed = layout.heightForWidth(viewport.width()) - sum(
-            flow.grid_height(inner, flow.scale or 1.0) for flow in flows)
-        return inner, fixed
+        inner = width - margins.left() - margins.right()
+        # the page's height less its grids' boxes, both as the page's layout has them (it keeps their heights
+        # until they change size: asking the grids themselves could mix old and new)
+        boxes = {flow.parentWidget() for flow in flows}
+        items = (layout.itemAt(i) for i in range(layout.count()))
+        grids = sum(item.heightForWidth(inner) for item in items if item.widget() in boxes)
+        return inner, layout.heightForWidth(width) - grids
 
     def _needed_height(self, scroll: QScrollArea, flows: tuple) -> int:
-        """The height a part needs for its tiles at their smallest (0 if not known yet)."""
-        inner, fixed = self._measure(scroll, flows)
+        """
+        The height a part needs for its tiles at their smallest (0 if not known yet). From the splitter's width: a
+        part being shown for the first time has not laid out its viewport yet.
+        """
+        frame = 2 * scroll.frameWidth()
+        inner, fixed = self._measure(scroll, flows, self.tile_splitter.width() - frame)
         if inner <= 0:
             return 0
-        frame = scroll.height() - scroll.viewport().height()
         return fixed + sum(flow.grid_height(inner, 1.0, 1.0) for flow in flows) + frame
 
     def _fit_section(self, scroll: QScrollArea, flows: tuple, tall: bool) -> None:

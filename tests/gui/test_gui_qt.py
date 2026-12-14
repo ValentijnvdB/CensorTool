@@ -826,3 +826,27 @@ def test_tiles_fill_their_part(censor_window):
     w._tiles_moved()
     _settle()
     assert w.border_tile.height() == EXTRA_MAX_HEIGHT < style.height()  # the style tiles get the rest
+
+
+def test_the_split_is_right_when_the_window_opens(censor_window):
+    w = censor_window
+    w.save_state = lambda: None
+
+    def share() -> float:
+        top, bottom = w.tile_splitter.sizes()
+        return top / (top + bottom)
+
+    w.resize(1200, 800)
+    w.show()  # the first sizes: the split is set from the new height, not the old one
+    _settle()
+    automatic = share()
+    style = w.style_scroll
+    assert style.widget().layout().heightForWidth(style.viewport().width()) <= style.viewport().height()
+    w.resize(1200, 801)  # the automatic split does not move on a resize
+    _settle()
+    assert abs(share() - automatic) < 0.01
+
+    w.state.tile_split = 0.65
+    w.resize(1300, 900)
+    _settle()
+    assert abs(share() - 0.65) < 0.01

@@ -134,6 +134,7 @@ class LineHandle(QSplitterHandle):
 
 class LineSplitter(QSplitter):
     """A QSplitter whose handles are thin lines (LineHandle)."""
+    resized = Signal()  # after the splitter has divided its new size between its widgets
 
     def __init__(self, orientation, parent: Optional[QWidget] = None):
         super().__init__(orientation, parent)
@@ -142,6 +143,10 @@ class LineSplitter(QSplitter):
 
     def createHandle(self) -> QSplitterHandle:  # noqa: N802
         return LineHandle(self.orientation(), self)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self.resized.emit()
 
 
 class Tile(QPushButton):
