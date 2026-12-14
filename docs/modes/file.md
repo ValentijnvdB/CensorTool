@@ -26,6 +26,7 @@ How many frames per second of a video are run through the models is set with `vi
 | `-r`, `--recursive` | off | Include subfolders of the input folder. |
 | `--override-cache` | off | Detect again instead of using the cache. |
 | `--skip-existing` | off | Skip files that already exist in the output folder. |
+| `--skip-videos` | off | Censor only the images; skip videos and GIFs. With a single video or GIF as input, nothing is censored (a message says so). |
 | `--only-analyze` | off | Only detect (fills the cache), don't censor. |
 
 The [general arguments](../../README.md#usage) (`--profile`, `--debug`, ...) work as well.
