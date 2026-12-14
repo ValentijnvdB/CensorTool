@@ -81,17 +81,21 @@ class Config:
 
 
 def list_profiles() -> list[str]:
-    """Names of the profiles in the configs directory, alphabetically."""
+    """
+    Names of the profiles in the configs directory, alphabetically.
+    Folders whose name starts with '_' are not profiles (e.g. '_gui', where the GUI keeps its own settings).
+    """
     if not constants.profiles_path.is_dir():
         return []
-    names = [p.name for p in constants.profiles_path.iterdir() if p.is_dir()]
+    names = [p.name for p in constants.profiles_path.iterdir() if p.is_dir() and not p.name.startswith('_')]
     return sorted(names, key=lambda name: (name.lower(), name))
 
 
 def resolve_profile_dir(profile: str | Path | None) -> Path:
     """
     Find the directory of a profile.
-    An existing directory is used as is, otherwise the profile is looked up by name in the configs directory.
+    A plain name (no path separators) is looked up in the configs directory first, so a folder with the same name
+    in the current directory doesn't hide the profile. Otherwise an existing directory is used as is.
     Without a profile, the first one alphabetically is used (with a warning).
     """
     if profile is None:
@@ -103,13 +107,17 @@ def resolve_profile_dir(profile: str | Path | None) -> Path:
             logger.warning(f"No profile given, using '{profile}' (the first alphabetically). "
                            f"Pick one with --profile <name>. Available profiles: {', '.join(profiles)}.")
 
+    named = constants.profiles_path / str(profile)
+    is_plain_name = Path(str(profile)).name == str(profile) and str(profile) not in ('.', '..')
+    if is_plain_name and named.is_dir():
+        return named
+
     path = Path(profile)
     if path.is_dir():
         return path
 
-    path = constants.profiles_path / str(profile)
-    if path.is_dir():
-        return path
+    if named.is_dir():
+        return named
 
     available = ', '.join(list_profiles()) or 'none'
     raise ProfileError(f"Profile '{profile}' not found. Available profiles: {available}.")

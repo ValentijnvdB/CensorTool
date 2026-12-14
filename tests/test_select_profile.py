@@ -83,3 +83,18 @@ def test_profile_without_config_yml_is_an_error(profiles_dir):
     (root / 'custom' / 'pipeline.yml').write_text('models: []')
     with pytest.raises(ProfileError, match="has no config.yml"):
         app.config.resolve_profile_files('custom')
+
+
+def test_profile_name_is_not_hidden_by_a_folder_in_the_working_directory(profiles_dir, tmp_path, monkeypatch):
+    configs = profiles_dir('nevermore')
+    cwd = tmp_path / 'elsewhere'
+    (cwd / 'nevermore').mkdir(parents=True)
+    monkeypatch.chdir(cwd)
+    assert resolve_profile_dir('nevermore') == configs / 'nevermore'
+
+
+def test_a_path_to_a_profile_folder_still_works(profiles_dir, tmp_path):
+    profiles_dir('nevermore')
+    own = tmp_path / 'my_profile'
+    own.mkdir()
+    assert resolve_profile_dir(str(own)) == own
