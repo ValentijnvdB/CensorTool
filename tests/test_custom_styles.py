@@ -294,7 +294,7 @@ def test_list_censor_styles(instance, tmp_path, backend_name):
     censor_config.write_text("features_to_censor: [face]\ndefault_censor_config: {censor_style: {type: bar}}\n")
 
     usable, unusable = list_censor_styles(pipeline, censor_config)
-    builtin = ['ai_remove', 'bar', 'blur', 'debug', 'pixel']
+    builtin = ['bar', 'blur', 'debug', 'pixel']
     if backend_name == 'python':
         assert (usable, unusable) == (builtin + ['custom, apple', 'custom, zebra'], ['custom, cpp_only'])
     else:

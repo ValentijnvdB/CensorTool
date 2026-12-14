@@ -1,10 +1,9 @@
-"""Censor configs: sticker paths are limited to data/stickers, and the ComfyUI settings come from config.yml."""
+"""Censor configs: sticker paths are limited to data/stickers."""
 import pytest
 import yaml
 
 import app.config
-from app.config import (CONFIG, CensorConfigError, apply_comfy_settings, check_client_censor_config,
-                        read_censor_config_from_file, restrict_sticker_paths)
+from app.config import CensorConfigError, check_client_censor_config, read_censor_config_from_file, restrict_sticker_paths
 
 
 @pytest.fixture
@@ -110,51 +109,7 @@ def test_censor_config_file_is_checked(project, tmp_path):
     assert read_censor_config_from_file(path)['stickers_dir'] == str(project / 'data' / 'stickers' / 'plants')
 
 
-# ---------------------------------------------------------------------------
-# ComfyUI settings
-# ---------------------------------------------------------------------------
-
-@pytest.fixture
-def comfy(monkeypatch):
-    monkeypatch.setattr(CONFIG, 'comfy_host', 'comfy.local')
-    monkeypatch.setattr(CONFIG, 'comfy_port', 8188)
-    monkeypatch.setattr(CONFIG, 'comfy_workflow', 'data/workflow.json')
-    return {'comfy_host': 'comfy.local', 'comfy_port': 8188, 'comfy_workflow': 'data/workflow.json'}
-
-
-def resolved(comfy):
-    """The settings as they end up in the censor style: a relative workflow is relative to the instance folder."""
-    return {**comfy, 'comfy_workflow': str(app.config.constants.instance_dir / comfy['comfy_workflow'])}
-
-
-def ai_remove_config(**style):
-    return {'features_to_censor': ['face', 'eyes'],
-            'default_censor_config': {'censor_style': {'type': 'ai_remove', **style}},
-            'feature_overrides': {'face': {'censor_style': {'type': 'ai_remove', **style}},
-                                  'eyes': {'censor_style': {'type': 'bar'}}, 'other': None}}
-
-
-def test_missing_comfy_settings_are_filled_in(comfy):
-    c = apply_comfy_settings(ai_remove_config(), override=False)
-    assert c['default_censor_config']['censor_style'] == {'type': 'ai_remove', **resolved(comfy)}
-    assert c['feature_overrides']['face']['censor_style'] == {'type': 'ai_remove', **resolved(comfy)}
-    assert c['feature_overrides']['eyes']['censor_style'] == {'type': 'bar'}
-
-
-def test_comfy_settings_in_the_file_are_kept(comfy):
-    c = apply_comfy_settings(ai_remove_config(comfy_host='other.local'), override=False)
-    assert c['default_censor_config']['censor_style']['comfy_host'] == 'other.local'
-
-
-def test_client_comfy_settings_are_replaced(project, comfy):
-    c = check_client_censor_config(ai_remove_config(comfy_host='evil.example', comfy_port=1,
-                                                    comfy_workflow='/home/me/.ssh/id_rsa'))
-    assert c['default_censor_config']['censor_style'] == {'type': 'ai_remove', **resolved(comfy)}
-    assert c['feature_overrides']['face']['censor_style'] == {'type': 'ai_remove', **resolved(comfy)}
-    assert c['default_censor_config']['censor_style']['comfy_workflow'] == str(project / 'data' / 'workflow.json')
-
-
-def test_client_sticker_paths_are_checked(project, comfy):
+def test_client_sticker_paths_are_checked(project):
     with pytest.raises(CensorConfigError):
         check_client_censor_config(config('/etc'))
 

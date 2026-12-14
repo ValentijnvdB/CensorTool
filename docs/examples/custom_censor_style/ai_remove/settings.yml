@@ -1,0 +1,7 @@
+# ComfyUI settings of the ai_remove style, read on every use (changes apply at once).
+# They are not style options on purpose: a censor config sent to the HTTP server can't change them.
+
+comfy_host: localhost           # host of the ComfyUI server (style.cpp speaks plain http only)
+comfy_port: 8188
+comfy_workflow: workflow.json   # workflow in ComfyUI's API format; relative to this folder
+timeout_seconds: 300            # how long to wait for ComfyUI to finish one area

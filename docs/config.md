@@ -1,6 +1,6 @@
 # config.yml
 
-General settings: video sampling, the live capture region and the ComfyUI connection for `ai_remove`.
+General settings: video sampling, the live capture region and the HTTP server.
 Every profile needs one; copy it from `configs/nudity/config.yml` when you make a new profile.
 
 While live, webcam or overlay censoring runs, changes to this file are applied as soon as it is saved (press `r` in the
@@ -33,17 +33,6 @@ The `live_cap_*` keys are only used by `live` mode; the other keys apply to all 
 
 Live mode captures the region above and shows it censored in a window (or a virtual camera with `--vcam`).
 It works best with two displays: the content on one, the censored window on the other.
-
-## ai_remove (ComfyUI)
-
-Used by the `ai_remove` censor style, which inpaints the censored area with a ComfyUI workflow. These values are
-filled in for every `ai_remove` style in the censor config that doesn't set them itself.
-
-| Key              | Default                          | Description |
-|------------------|----------------------------------|-------------|
-| `comfy_host`     | `"localhost"`                    | Host of the ComfyUI server. |
-| `comfy_port`     | `8188`                           | Port of the ComfyUI server. |
-| `comfy_workflow` | `"./data/workflow.json"`         | Workflow in ComfyUI's API format. It needs a node titled `IMAGE` and one titled `MASK` (both image loaders); the censored image and the mask of the censored area are put in those. Not included with Censor Tool. |
 
 ## HTTP server
 

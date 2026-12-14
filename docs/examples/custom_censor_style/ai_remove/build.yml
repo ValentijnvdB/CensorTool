@@ -1,0 +1,2 @@
+# style.cpp uses zlib for PNG (install the zlib headers, e.g. zlib1g-dev, if it fails to compile).
+ldflags: [-lz]

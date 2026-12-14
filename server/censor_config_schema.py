@@ -43,8 +43,6 @@ _PIXEL = _style('pixel', 'Pixelates the area.', {
     'factor': {'type': 'integer', 'minimum': 1, 'default': DEFAULT_PIXEL_FACTOR,
                'description': 'Block size: 20 turns a 200x400 region into 10x20 blocks.'}})
 _BAR = _style('bar', 'A solid color.', {'color': _COLOR})
-_AI_REMOVE = _style('ai_remove', 'Inpaints the area with the ComfyUI workflow set in the server\'s config.yml. '
-                                 'Needs a running ComfyUI server. Slow.')
 _DEBUG = _style('debug', 'Draws the outline, label and score instead of censoring. For tuning configs.',
                 {'color': _COLOR})
 
@@ -61,7 +59,7 @@ _CUSTOM['properties']['type'] = {'anyOf': [{'const': 'custom'},
 _CUSTOM['oneOf'] = [{'properties': {'type': {'const': 'custom'}}, 'required': ['name']},
                     {'properties': {'type': {'not': {'const': 'custom'}}}}]
 
-CENSOR_STYLES = {'blur': _BLUR, 'pixel': _PIXEL, 'bar': _BAR, 'ai_remove': _AI_REMOVE, 'debug': _DEBUG,
+CENSOR_STYLES = {'blur': _BLUR, 'pixel': _PIXEL, 'bar': _BAR, 'debug': _DEBUG,
                  'custom': _CUSTOM}
 """Every censor_style type."""
 

@@ -239,7 +239,7 @@ def live_censor_loop(stop_event: Event, input_device: InputDevice | Sources, out
                     force_reload = command == 'reload'
 
                     # reload config.yml and the censor config if they changed. The censor config is also reread
-                    # when config.yml changed, because it takes the comfy settings from it.
+                    # when config.yml changed.
                     now = time.monotonic()
                     if force_reload or now - last_config_check >= CONFIG_CHECK_INTERVAL:
                         last_config_check = now

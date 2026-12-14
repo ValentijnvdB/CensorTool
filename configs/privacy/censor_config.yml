@@ -26,7 +26,8 @@ enable_watermark: false
 # For any setting not in the override, the default value is used. Let's first go through some of the settings.
 
 ################################ CENSOR_STYLE ################################
-# The available censor styles are: bars, pixelate, blur, or ai_remove (comfy_ui required).
+# The available censor styles are: bar, pixel, blur, debug, or a custom style (see docs/censor_config.md;
+# docs/examples/custom_censor_style/ai_remove inpaints the area with ComfyUI).
 # The censor style is defined as:
 # censor_style:
 #       type: <type>
@@ -48,11 +49,12 @@ enable_watermark: false
 #   type: pixel
 #   factor: int  # By how much we should reduce the number of pixels.
 #                # 10 means that a 200x400 pixel region is pixelated to 20x40 pixels.
-#-------------------- AI_REMOVE --------------------
-# Run a comfy_ui workflow on the image, for example to add clothing.
-# No options. The workflow and base_url are defined in the main config file (config.yml)
+#-------------------- CUSTOM --------------------
+# A style from a folder in custom_styles_dir (default ./data/custom_censor_style/<name>).
 # censor_style:
-#   type: ai_remove
+#   type: custom
+#   name: <name>  # e.g. ai_remove: copy docs/examples/custom_censor_style/ai_remove there
+#   <the style's own options>
 
 
 ################################ OVERLAY ################################

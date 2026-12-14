@@ -57,10 +57,6 @@ class Config:
 
     live: LiveCensorConfig                  = field(default_factory=LiveCensorConfig)
 
-    comfy_host: str                         = "localhost"
-    comfy_port: int                         = 8188
-    comfy_workflow: str|Path                = "./data/workflow.json"
-
     # optional (may be left out of config.yml)
     server_file_retention_hours: float      = 24  # HTTP server: remove files unused this long; 0 keeps them
     server_video_job_grace_seconds: float   = 30  # HTTP server: video work without jobs goes on this long
@@ -250,10 +246,6 @@ def restrict_sticker_paths(config: Any) -> Any:
     return config
 
 
-# ComfyUI settings of an ai_remove censor style. They always come from config.yml.
-COMFY_KEYS = ('comfy_host', 'comfy_port', 'comfy_workflow')
-
-
 def _censor_styles(config: dict) -> list[dict]:
     """The censor_style dicts of the default censor box and the feature overrides."""
     boxes = [config.get('default_censor_config')]
@@ -262,29 +254,6 @@ def _censor_styles(config: dict) -> list[dict]:
         boxes += list(overrides.values())
     styles = [box.get('censor_style') for box in boxes if isinstance(box, dict)]
     return [style for style in styles if isinstance(style, dict)]
-
-
-def apply_comfy_settings(config: Any, override: bool) -> Any:
-    """
-    Fill in the ComfyUI settings from config.yml in every ai_remove censor style.
-
-    :param override: replace settings the censor config has (for configs from a client, which may not choose
-                     which host the server connects to or which local file it reads), or only fill in missing ones.
-
-    The config is changed in place and returned. Anything that is not a mapping is returned unchanged.
-    """
-    if not isinstance(config, dict):
-        return config
-    values = {'comfy_host': CONFIG.comfy_host, 'comfy_port': CONFIG.comfy_port,
-              'comfy_workflow': str(CONFIG.comfy_workflow)}
-    for style in _censor_styles(config):
-        if style.get('type') != 'ai_remove':
-            continue
-        for key in COMFY_KEYS:
-            if override or key not in style:
-                style[key] = values[key]
-        style['comfy_workflow'] = str(constants.instance_dir / str(style['comfy_workflow']))
-    return config
 
 
 # custom_styles_dir of the profile's censor_config.yml (absolute), set when it is read; None before that.
@@ -415,12 +384,12 @@ def list_censor_styles(pipeline_path: Path | str, censor_config_path: Path | str
 
 def check_client_censor_config(config: Any) -> Any:
     """
-    Make a censor config received from a client safe to use: stickers only from data/stickers, the ComfyUI
-    settings always from config.yml, and custom styles only from the profile's custom_styles_dir.
+    Make a censor config received from a client safe to use: stickers only from data/stickers and custom styles
+    only from the profile's custom_styles_dir.
 
     :raises CensorConfigError: if the config is not allowed.
     """
-    config = apply_comfy_settings(restrict_sticker_paths(config), override=True)
+    config = restrict_sticker_paths(config)
     return prepare_custom_styles(set_custom_styles_dir(config, client=True))
 
 
@@ -445,7 +414,6 @@ def read_censor_config_from_file(path: Path | str | None = None) -> dict[str, An
 
     if isinstance(default_config, dict) and default_config.get('feature_overrides', {}) is None:
         default_config['feature_overrides'] = {}
-    apply_comfy_settings(default_config, override=False)
     set_custom_styles_dir(default_config, client=False)
     if is_profile_file and isinstance(default_config, dict):
         _profile_custom_styles_dir = Path(default_config['custom_styles_dir'])
@@ -484,7 +452,8 @@ def read_censor_config_from_file_w_hash(path: Path = None, prev_hash: str = None
         return False, None, hash_path
 
 
-_CONFIG_KEYS = ('video_censor_fps', 'comfy_host', 'comfy_port', 'comfy_workflow')
+_CONFIG_KEYS = ('video_censor_fps',)
+_REMOVED_COMFY_KEYS = ('comfy_host', 'comfy_port', 'comfy_workflow')  # ai_remove is a custom style now
 _OPTIONAL_CONFIG_KEYS = ('server_file_retention_hours', 'server_video_job_grace_seconds',
                          'server_max_video_download_mb', 'overlay_auto_programs')
 _LIVE_KEYS = tuple(f.name for f in fields(LiveCensorConfig))
@@ -512,6 +481,9 @@ def load_config(path: Path | str) -> Config:
             logger.warning(f"'{key}' in {path} is ignored, it is set in pipeline.yml now.")
         elif key == 'picture_size':
             logger.warning(f"'picture_size' in {path} is ignored, set 'imgsz' on the model in pipeline.yml instead.")
+        elif key in _REMOVED_COMFY_KEYS:
+            logger.warning(f"'{key}' in {path} is ignored: ai_remove is a custom style now, which reads its ComfyUI "
+                           f"settings from its own settings.yml (see docs/examples/custom_censor_style/ai_remove).")
         elif key not in _CONFIG_KEYS and key not in _OPTIONAL_CONFIG_KEYS:
             logger.warning(f"Unknown key '{key}' in {path} is ignored.")
 
@@ -537,8 +509,6 @@ def validate_config(config: Config):
 
     if not isinstance(config.video_censor_fps, (int, float)) or config.video_censor_fps < 0:
         raise ValueError(f"video_censor_fps must be >= 0, got {config.video_censor_fps!r}.")
-    if not is_int(config.comfy_port):
-        raise ValueError(f"comfy_port must be an integer, got {config.comfy_port!r}.")
     def is_number(value) -> bool:
         return isinstance(value, (int, float)) and not isinstance(value, bool)
 

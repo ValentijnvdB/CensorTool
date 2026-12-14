@@ -18,7 +18,7 @@ configs/
 
 | File | Contents | Reference |
 |------|----------|-----------|
-| `config.yml` | General settings: video sampling rate, live capture region, ComfyUI connection, server. | [config.md](config.md) |
+| `config.yml` | General settings: video sampling rate, live capture region, server. | [config.md](config.md) |
 | `pipeline.yml` | The backend, which models run, and on which device. | [pipeline_config.md](pipeline_config.md) |
 | `censor_config.yml` | What is censored and how. | [censor_config.md](censor_config.md) |
 
@@ -87,5 +87,5 @@ while relative `--input`/`--output` paths still resolve from where you ran it:
 CENSORTOOL_HOME=/path/to/CensorTool python /path/to/CensorTool/main.py file -i photo.jpg
 ```
 
-Relative paths in the config files (models in `pipeline.yml`, `stickers_dir`, `comfy_workflow`) are relative to the
+Relative paths in the config files (models in `pipeline.yml`, `stickers_dir`, `custom_styles_dir`) are relative to the
 instance folder too. Only `data/assets/`, which ships with the program, is always read from the install.

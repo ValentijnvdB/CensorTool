@@ -77,7 +77,7 @@ feature_overrides:
 
 ## Overlapping areas
 
-Areas are drawn one at a time, from the lowest style priority to the highest (`ai_remove` 0, `blur` 5, `pixel` 10,
+Areas are drawn one at a time, from the lowest style priority to the highest (`blur` 5, `pixel` 10,
 custom styles 15 unless they set their own, `bar` 20, `debug` 100); areas with the same priority are drawn in the
 order they were found. Each area is censored on the image as it is at that moment, so where two areas overlap, the
 second one would censor the overlap a second time: more blur, or a custom style drawn over its own result with
@@ -128,12 +128,14 @@ censor_style:
 | `bar`       | `color: [R, G, B]`          | A solid color. |
 | `blur`      | `strength: <int>` (31)      | Blurs the area; higher is stronger. |
 | `pixel`     | `factor: <int>` (20)        | Pixelates the area. `20` turns a 200x400 region into 10x20 blocks. |
-| `ai_remove` | -                           | Inpaints the area with a ComfyUI workflow (e.g. to add clothing). Needs a running ComfyUI server and workflow, set in [config.yml](config.md#ai_remove-comfyui). Slow. |
 | `debug`     | `color: [R, G, B]`          | Draws the outline, label and score instead of censoring. For tuning configs. |
 | `custom`    | `name: <folder>`, any others | Your own code: `style.py` (python backend) and/or `style.cpp` (cpp backend). Also written as `type: "custom, <folder>"`. See [Custom censor styles](#custom-censor-styles). |
 
-Overlapping areas are drawn in the order `ai_remove`, `blur`, `pixel`, `bar`, so bars always end up on top. A
+Overlapping areas are drawn in the order `blur`, `pixel`, `bar`, so bars always end up on top. A
 custom style is drawn at its `PRIORITY` (default 15: after `pixel`, before `bar`).
+
+Inpainting the area with ComfyUI (e.g. to add clothing), formerly the built-in `ai_remove` style, is now the
+example custom style [ai_remove](examples/custom_censor_style/ai_remove/).
 
 ### Custom censor styles
 
@@ -161,7 +163,7 @@ censor_style:
 | `censor(region, mask, options, context)` | yes   | `region`: a copy of the image inside the area's bounding rectangle (H x W x 3, `uint8`, BGR). `mask`: H x W `uint8`, 255 inside the area's outline. `options`: a dict of the other keys. `context`: `image` (the whole image, read-only), `rect` (`x, y, w, h` of the region), `polygon`, `label` and `score`. Return the censored region (same shape), or `None` after changing `region` in place. Only the pixels inside the mask end up in the image. |
 | `validate(options)`                   | no       | Called when the config is loaded; raise (e.g. `ValueError`) to reject the options. |
 | `inverse(image, options)`             | no       | Censors a copy of the whole image, so the style can be the `inverse_censor_style`. Return it or change it in place. |
-| `PRIORITY`                            | no       | Draw order, lower first (`ai_remove` 0, `blur` 5, `pixel` 10, `bar` 20, `debug` 100). Default 15. |
+| `PRIORITY`                            | no       | Draw order, lower first (`blur` 5, `pixel` 10, `bar` 20, `debug` 100). Default 15. |
 
 `style.py` is reloaded when it changes. Helper modules it imports from its folder are not.
 
@@ -181,7 +183,8 @@ The interface is plain C, in `censor_style_plugin.h` (shipped with censor_core, 
 Declare them `extern "C"` and return 0 on success. On failure, write a message with
 `cs_set_error(error, error_size, "...")` and return non-zero. Read options with `cs_option_int`,
 `cs_option_double`, `cs_option_bool` or `cs_option` (the value as text); `options->keys` lists every key, for
-example to reject unknown ones.
+example to reject unknown ones. CensorTool defines `CS_STYLE_DIR` as the style's folder (a string literal), so
+the plugin can read files next to `style.cpp` at run time.
 
 - The build is cached in `cache/custom_styles/`. It is rebuilt when `style.cpp`, a header or source file in its
   folder, `build.yml`, the compiler or censor_core's plugin header changes. Compile errors are shown as a config
@@ -201,7 +204,12 @@ example to reject unknown ones.
 
 #### For both
 
-An example of both files to copy is in [examples/custom_censor_style/frosted_glass](examples/custom_censor_style/frosted_glass/).
+Examples to copy, each with both files:
+
+- [frosted_glass](examples/custom_censor_style/frosted_glass/): a simple style with options and `inverse`.
+- [ai_remove](examples/custom_censor_style/ai_remove/): inpaints the area with a ComfyUI workflow (e.g. to add
+  clothing). Its ComfyUI host and workflow are in a `settings.yml` in its folder, so HTTP clients can't change
+  them. See its [README](examples/custom_censor_style/ai_remove/README.md).
 
 - A missing style, a broken style or options that the style rejects make the config invalid. Unlike an unknown
   built-in type, a custom style never falls back to `blur`. If censoring fails, the image or video fails, so

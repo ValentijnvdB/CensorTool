@@ -18,7 +18,7 @@ e.g. without a camera). The profile, the models and the censoring pipeline are a
 
 Optional extras are reported separately and never make a mode fail: whether the GPU is really used (with
 `device: cuda`; both backends fall back to the CPU silently) or would work, and the virtual camera (`--vcam`).
-ComfyUI and the stickers are only checked when the censor config uses them. It also shows which
+The stickers are only checked when the censor config uses them. It also shows which
 [backend](../backends.md) is used.
 
 Test files go to a temporary folder; nothing in `data/` is changed. The exit code is 1 when a check failed.

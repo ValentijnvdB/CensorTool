@@ -56,14 +56,6 @@ live_max_windows: 4
 ### --auto <program> and the tray's 'Always censor a program...' add to it.
 overlay_auto_programs: []
 
-# Config for the 'ai_remove' censor style.
-# Comfy base url
-comfy_host: "localhost"
-comfy_port: 8188
-
-# Comfy-ui Workflow. (Not provided with the tool, so make sure you add one yourself)
-comfy_workflow: "./data/workflow.json"
-
 ##################################################################
 #### HTTP server: images and videos the server keeps (in data/server/)
 #### are removed once they have not been used for this many hours.

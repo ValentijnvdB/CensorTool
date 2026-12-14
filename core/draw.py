@@ -1,11 +1,8 @@
 """Applying censor boxes to an image."""
 from __future__ import annotations
 
-import json
 import random
 import threading
-import time
-import uuid
 from typing import Optional
 
 import cv2
@@ -13,7 +10,7 @@ import numpy as np
 
 from . import custom_styles
 from .boxes import Box, merge_areas, merge_boxes
-from .censor_config import (CensorConfig, CsAIRemove, CsBar, CsBlur, CsCustom, CsDebug, CsPixel, OvSticker,
+from .censor_config import (CensorConfig, CsBar, CsBlur, CsCustom, CsDebug, CsPixel, OvSticker,
                             OvText)
 from .geometry import Polygon, bounding_rect, intersect_rects, rect_empty
 
@@ -102,8 +99,8 @@ def custom_censor_area(image: np.ndarray, box: Box, style: CsCustom) -> None:
     _copy_masked(result, roi, mask)
 
 
-def draw_censor_box(image: np.ndarray, box: Box) -> np.ndarray:
-    """Applies the box. Returns the image: in place, except for ai_remove, which returns a new one."""
+def draw_censor_box(image: np.ndarray, box: Box) -> None:
+    """Applies the box (in place)."""
     style = box.censor_style
     if isinstance(style, CsBlur):
         blur_area(image, box.polygon, style.strength)
@@ -111,13 +108,10 @@ def draw_censor_box(image: np.ndarray, box: Box) -> np.ndarray:
         draw_bar(image, box.polygon, style.color)
     elif isinstance(style, CsPixel):
         pixelate_area(image, box.polygon, style.factor)
-    elif isinstance(style, CsAIRemove):
-        return remove_feature(image, box.polygon, style)
     elif isinstance(style, CsDebug):
         draw_debug(image, box)
     elif isinstance(style, CsCustom):
         custom_censor_area(image, box, style)
-    return image
 
 
 # -------------------------------- inverse --------------------------------
@@ -286,74 +280,6 @@ def apply_watermark(image: np.ndarray, text: str = "Censored using CensorTool", 
     _copy_masked(patch, image[y:y + patch.shape[0], x:x + patch.shape[1]], mask)
 
 
-# -------------------------------- ai_remove (ComfyUI) --------------------------------
-def remove_feature(image: np.ndarray, polygon: Polygon, style: CsAIRemove) -> np.ndarray:
-    """Inpaints the polygon with a ComfyUI workflow and returns ComfyUI's output image."""
-    import requests
-
-    base = style.comfy_host if '://' in style.comfy_host else f"http://{style.comfy_host}"
-    base = f"{base.rstrip('/')}:{style.comfy_port}"
-    name = str(uuid.uuid4())
-
-    mask = np.zeros(image.shape[:2], dtype=np.uint8)
-    cv2.fillPoly(mask, [polygon.reshape(-1, 1, 2)], 255)
-
-    def upload(img: np.ndarray, filename: str) -> str:
-        ok, buf = cv2.imencode('.png', img)
-        if not ok:
-            raise RuntimeError(f"Failed to encode image '{filename}' as PNG.")
-        res = requests.post(f"{base}/upload/image", files={'image': (filename, buf.tobytes(), 'image/png')},
-                            data={'type': 'input', 'overwrite': 'true'}, timeout=(10, 60))
-        if res.status_code != 200:
-            raise RuntimeError(f"Failed to upload image '{filename}' to ComfyUI.")
-        return res.json()['name']
-
-    image_name = upload(image, f"{name}.png")
-    mask_name = upload(mask, f"{name}_mask.png")
-
-    with open(style.comfy_workflow, 'r') as f:
-        workflow = json.load(f)
-
-    def node(title: str) -> dict:
-        for n in workflow.values():
-            if isinstance(n, dict) and n.get('_meta', {}).get('title') == title:
-                return n
-        raise RuntimeError(f"No workflow node with title '{title}' found.")
-
-    node('IMAGE')['inputs']['image'] = image_name
-    node('MASK')['inputs']['image'] = mask_name
-
-    res = requests.post(f"{base}/prompt", json={'prompt': workflow, 'client_id': 'censorcore-client'},
-                        timeout=(10, 60))
-    if res.status_code != 200:
-        raise RuntimeError("Failed to queue ComfyUI prompt.")
-    prompt_id = res.json()['prompt_id']
-
-    while True:
-        res = requests.get(f"{base}/history/{prompt_id}", timeout=(10, 60))
-        if res.status_code != 200:
-            raise RuntimeError("Failed to poll ComfyUI history.")
-        history = res.json()
-        if prompt_id in history:
-            entry = history[prompt_id]
-            break
-        time.sleep(1.0)
-
-    for output in entry.get('outputs', {}).values():
-        for info in output.get('images', []):
-            params = {'filename': info['filename'], 'type': info.get('type', 'output')}
-            if info.get('subfolder'):
-                params['subfolder'] = info['subfolder']
-            res = requests.get(f"{base}/view", params=params, timeout=(10, 60))
-            if res.status_code != 200:
-                raise RuntimeError("Failed to fetch output image from ComfyUI.")
-            result = cv2.imdecode(np.frombuffer(res.content, np.uint8), cv2.IMREAD_COLOR)
-            if result is None:
-                raise RuntimeError("Failed to decode output image from ComfyUI.")
-            return result
-    raise RuntimeError("No image outputs found in ComfyUI history entry.")
-
-
 # -------------------------------- merging areas --------------------------------
 def merge_overlapping_areas(boxes: list[Box], config: CensorConfig) -> list[Box]:
     """
@@ -383,8 +309,7 @@ def merge_overlapping_areas(boxes: list[Box], config: CensorConfig) -> list[Box]
 # -------------------------------- apply --------------------------------
 def apply_censor_boxes(image: np.ndarray, boxes: list[Box], config: CensorConfig) -> np.ndarray:
     """
-    Applies the censor boxes to image. Works in place and returns the image
-    (a new array only when an ai_remove box replaced it).
+    Applies the censor boxes to image. Works in place and returns the image.
     """
     boxes = sorted(boxes, key=lambda b: b.censor_priority)
     inverse = [b for b in boxes if b.inverse]
@@ -395,7 +320,7 @@ def apply_censor_boxes(image: np.ndarray, boxes: list[Box], config: CensorConfig
         apply_inverse_censor(image, inverse, config)
 
     for b in merge_overlapping_areas(normal, config):
-        image = draw_censor_box(image, b)
+        draw_censor_box(image, b)
 
     if config.merge_overlapping_borders and len(with_border) > 1:
         with_border = merge_boxes(with_border)

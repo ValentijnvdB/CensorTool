@@ -66,9 +66,6 @@ Errors are returned as JSON with a status code, a machine-readable `code` and a 
 | `internal_error`     | 500    | Anything else.                                                                   |
 | `unavailable`        | 503    | The pipeline is not running.                                                     |
 
-In a `config` sent with a request, the ComfyUI settings of `ai_remove` styles (`comfy_host`, `comfy_port`,
-`comfy_workflow`) are always replaced by the ones in `config.yml`.
-
 ## Image requests
 
 `/censor_image` and `/detect_features` take a JSON body (`Content-Type: application/json`) in one of two forms.
@@ -605,8 +602,8 @@ sent back as `config` in a request.
 
 - `stickers_dir` is always included, relative to the working directory (`data/stickers` when the file leaves it out).
 - The file is read once, when the server starts. Changes to it take effect after a restart.
-- The ComfyUI settings (`comfy_host`, `comfy_port`, `comfy_workflow`) are left out of `ai_remove` censor styles.
-  They are not needed when the config is sent back: the server always uses its own.
+- The `plugin_path` of custom styles (a path on the server) is left out. It is not needed when the config is sent
+  back: the server always sets its own.
 
 ## GET /censor_config/schema
 
