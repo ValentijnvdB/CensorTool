@@ -97,6 +97,26 @@ part the tiles grow to fill it, spread over as many rows as gives the largest ti
 than wide; a part that is too small scrolls on its own. The Border, Overlay and Inverse tiles stay on one row and are
 as tall as the style tiles, up to a maximum: any height beyond that goes to the style tiles. The sidebar's width and the bar's place are remembered.
 
+### Preview
+
+**Preview** (in the Features row) shows your own pictures censored with the settings as you change them.
+
+- **Add pictures…**, or drop pictures on the preview. They are copied into `configs/_gui/<profile>/preview/`, so
+  each profile has its own; the same picture is only added once. Right-click a picture › **Remove from the
+  preview** deletes its copy. Images only, no videos or GIFs.
+- **All** shows every picture; double-click one (or **‹ ›**, or the arrow keys) to see one at a time. **Esc**
+  goes back to all of them.
+- The pictures are censored by a separate process with the profile's models and backend. The models run once per
+  picture; after that a change only redraws the censoring, shortly after you make it. **Pause** stops updating
+  (useful for slow styles such as `ai_remove`); switching it off shows the latest settings. A picture is never
+  shown uncensored: until it is censored, or when the censor config can't be used, it shows a note instead.
+- **Bbox** shows the original pictures with the detected areas, their label and score, instead of the censoring:
+  the enabled features, or with **All labels** every label the models find.
+- Clicking an area selects its feature (the smallest area under the pointer), so you can change its style right
+  away.
+- **⧉** puts the preview in its own window and back. Closing its window puts it back in the censor config window;
+  **✕** closes the preview, which stops its process. Where it was and how wide it was are remembered.
+
 ## Profile settings
 
 Edits the profile's `config.yml` and `pipeline.yml`. Changes are written when **Save** is pressed; Cancel discards
@@ -157,6 +177,7 @@ last change wins.
 | `configs/_gui/<profile>/gui_censor.yml` | The GUI's censor settings for the profile, including each style's remembered settings. |
 | `configs/_gui/<profile>/censor_config.yml` | A normal [censor config](censor_config.md), made from `gui_censor.yml`; the modes get it with `--censor-config`. |
 | `configs/_gui/<profile>/cache.yml` | The labels of the profile's models, until `pipeline.yml` changes. |
+| `configs/_gui/<profile>/preview/` | Copies of the pictures in the preview, with `pictures.yml` (their order and names). |
 | `configs/_gui/<profile>/backup/` | The previous `config.yml` / `pipeline.yml`, from the last save in Profile settings. |
 
 Folders in `configs/` whose name starts with `_` are not profiles. The profile's own `censor_config.yml` is never

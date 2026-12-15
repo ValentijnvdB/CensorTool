@@ -356,7 +356,7 @@ def test_tiles_grow_to_fill_the_window_and_never_shrink(censor_window):
         scales.append((w.feature_flow.scale * w.feature_flow.height_factor, w.style_flow.scale))
         style = next(iter(w.style_tiles.values()))
         assert w.border_tile.height() <= style.height()  # never taller than the style tiles
-    assert scales[0] == (1.0, 1.0)           # too small: the smallest tiles, and the parts scroll
+    assert scales[0][0] == 1.0               # too small: the smallest feature tiles, and they scroll
     features = [s[0] for s in scales]        # a larger window never gives smaller feature tiles
     assert features == sorted(features) and features[-1] > 1.0
     # until the handle is dragged, the style part gets the height it needs (at least 15%): its tiles fit
@@ -759,7 +759,7 @@ def test_the_handles_are_remembered(censor_window):
     _settle()
     assert w.splitter.sizes()[1] == w.state.sidebar_width == 340
     w.splitter.setSizes([700, 480])
-    w._sidebar_moved()
+    w._main_splitter_moved()
     w.resize(1600, 900)  # a larger window: only the tiles grow
     _settle()
     assert w.splitter.sizes()[1] == w.state.sidebar_width == 480

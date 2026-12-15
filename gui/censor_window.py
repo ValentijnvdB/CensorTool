@@ -22,6 +22,7 @@ from gui.model.state import GuiState
 from gui.session import ProfileSession
 from gui.style_swatch import swatch as style_swatch
 from gui.styles import StyleCatalog, style_title
+from gui.preview_panel import PreviewPanel
 from gui.widgets import LineSplitter, OptionForm, Tile, ToggleSwitch
 
 FEATURE_TILE = QSize(200, 72)
@@ -253,6 +254,33 @@ class Section(QWidget):
         self.body_layout.addWidget(widget)
 
 
+class PreviewWindow(QWidget):
+    """The preview in a window of its own. Closing it (not release()) calls on_close: the preview goes back."""
+
+    def __init__(self, panel: QWidget, on_close: Callable[[], None]):
+        super().__init__(None, Qt.Window)
+        self.setObjectName('page')
+        self.setAttribute(Qt.WA_StyledBackground)
+        self.panel = panel
+        self.on_close: Optional[Callable[[], None]] = on_close
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(panel)
+        self.resize(max(panel.width(), 640), max(panel.height(), 560))
+
+    def release(self) -> None:
+        """Give the panel back (it is about to be docked): closing no longer calls on_close."""
+        self.on_close = None
+        self.layout().removeWidget(self.panel)
+        self.panel.setParent(None)
+
+    def closeEvent(self, event) -> None:  # noqa: N802
+        on_close, self.on_close = self.on_close, None
+        super().closeEvent(event)
+        if on_close is not None:
+            on_close()
+
+
 class CensorConfigWindow(QWidget):
     def __init__(self, session: ProfileSession, state: GuiState, save_state: Callable[[], None],
                  parent: Optional[QWidget] = None):
@@ -271,6 +299,8 @@ class CensorConfigWindow(QWidget):
         self.style_tiles: dict[str, Tile] = {}
         self.advanced_collapsed = True
         self._global_dialog = None
+        self.preview: Optional[PreviewPanel] = None       # created when first opened
+        self.preview_window: Optional[QWidget] = None     # while the preview is popped out
 
         outer = QHBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -282,7 +312,7 @@ class CensorConfigWindow(QWidget):
         self.splitter.setStretchFactor(0, 1)
         self.splitter.setStretchFactor(1, 0)
         self.splitter.setSizes([10000, self.state.sidebar_width])
-        self.splitter.splitterMoved.connect(self._sidebar_moved)
+        self.splitter.splitterMoved.connect(self._main_splitter_moved)
         outer.addWidget(self.splitter, 1)
         self.expand_button = QPushButton('⇤')
         self.expand_button.setObjectName('flat')
@@ -348,6 +378,11 @@ class CensorConfigWindow(QWidget):
         self.hide_button.setChecked(self.state.hide_disabled)
         self.hide_button.toggled.connect(self._hide_toggled)
         header.addWidget(self.hide_button)
+        self.preview_button = QPushButton('Preview')
+        self.preview_button.setCheckable(True)
+        self.preview_button.setToolTip('Show your own pictures censored with these settings, as you change them.')
+        self.preview_button.toggled.connect(self._preview_toggled)
+        header.addWidget(self.preview_button)
         gear = QPushButton('⚙')
         gear.setToolTip('Settings: censoring (inverse, overlapping areas, watermark, folders) and what the tiles show.')
         gear.setFixedWidth(40)
@@ -436,11 +471,90 @@ class CensorConfigWindow(QWidget):
 
     # ------------------------------------------------------------ the handles (sidebar width, tile split)
 
-    def _sidebar_moved(self, _pos: int = 0, _index: int = 0) -> None:
-        width = self.splitter.sizes()[1]
+    def _main_splitter_moved(self, _pos: int = 0, _index: int = 0) -> None:
+        """The sidebar's or the docked preview's handle was dragged: remember their widths."""
+        sizes = self.splitter.sizes()
+        width = sizes[self.splitter.indexOf(self.sidebar)]
         if width > 0:
             self.state.sidebar_width = width
+        if self.preview is not None and self.splitter.indexOf(self.preview) == 0 and sizes[0] > 0:
+            self.state.preview_width = sizes[0]
+        self.save_state()
+
+
+    # ------------------------------------------------------------ preview
+
+    def _preview_toggled(self, on: bool) -> None:
+        if on:
+            self._open_preview()
+        else:
+            self._close_preview()
+
+    def _open_preview(self) -> None:
+        if self.preview is None:
+            self.preview = PreviewPanel(
+                lambda: {label for label, f in self.config.features.items() if f.enabled},
+                lambda: set(self.feature_tiles))
+            self.preview.featureClicked.connect(self._preview_feature_clicked)
+            self.preview.popRequested.connect(lambda: self._place_preview(not self._preview_docked()))
+            self.preview.closeRequested.connect(lambda: self.preview_button.setChecked(False))
+        self.preview.set_profile(self.session.profile, self.session.censor_config_path)
+        self.session.flush()
+        self._place_preview(self.state.preview_docked, save=False)
+        self.preview.activate()
+
+    def _close_preview(self) -> None:
+        if self.preview is None:
+            return
+        self.preview.deactivate()
+        self.preview.hide()
+        if self.preview_window is not None:
+            window, self.preview_window = self.preview_window, None
+            window.release()  # (closing it would dock the preview again)
+            window.close()
+            window.deleteLater()
+
+    def _preview_docked(self) -> bool:
+        return self.preview is not None and self.preview_window is None
+
+    def _place_preview(self, docked: bool, save: bool = True) -> None:
+        """Put the preview in this window (left of the tiles) or in its own window."""
+        panel = self.preview
+        if docked:
+            if self.preview_window is not None:
+                window, self.preview_window = self.preview_window, None
+                window.release()
+                window.close()
+                window.deleteLater()
+            if self.splitter.indexOf(panel) != 0:
+                widths = self.splitter.sizes()
+                self.splitter.insertWidget(0, panel)
+                self.splitter.setStretchFactor(0, 0)
+                self.splitter.setStretchFactor(1, 1)
+                self.splitter.setStretchFactor(2, 0)
+                main = max(sum(widths) - self.state.preview_width, 200)
+                self.splitter.setSizes([self.state.preview_width, main, widths[-1]])
+        elif self.preview_window is None:
+            if self.splitter.indexOf(panel) >= 0:
+                self.state.preview_width = self.splitter.sizes()[0]
+            self.preview_window = PreviewWindow(panel, self._preview_window_closed)
+            self.preview_window.setWindowTitle(f"Preview: {self.session.profile}")
+            self.preview_window.show()
+        panel.show()
+        panel.set_docked(docked)
+        if save:
+            self.state.preview_docked = docked
             self.save_state()
+
+    def _preview_window_closed(self) -> None:
+        """The preview's own window was closed: put the preview back in this window."""
+        if self.preview_window is not None and self.preview_button.isChecked():
+            self._place_preview(True)
+
+    def _preview_feature_clicked(self, label: str) -> None:
+        if label in self.feature_tiles:
+            self._feature_clicked(label)
+            self.feature_tiles[label].setFocus()
 
     def _apply_tile_split(self) -> None:
         """
@@ -613,15 +727,27 @@ class CensorConfigWindow(QWidget):
             if self.session is not None:
                 self.session.changed.disconnect(self._session_changed)
                 self.session.labelsFailed.disconnect(self._labels_failed)
+                self.session.saved.disconnect(self._session_saved)
             self.session = session
             session.changed.connect(self._session_changed)
             session.labelsFailed.connect(self._labels_failed)
             self.selected = None
             self._cancel_copy()
+            session.saved.connect(self._session_saved)
+            if self.preview is not None and self.preview_button.isChecked():
+                self.preview.set_profile(session.profile, session.censor_config_path)
+                self.preview.activate()
+                if self.preview_window is not None:
+                    self.preview_window.setWindowTitle(f"Preview: {session.profile}")
         self.setWindowTitle(f"Censor config: {session.profile}")
         self._load_catalog()
         session.load_labels()
         self._session_changed()
+
+    def _session_saved(self) -> None:
+        """The generated censor config was written: the preview shows the change."""
+        if self.preview is not None and self.preview_button.isChecked():
+            self.preview.config_changed()
 
     def _load_catalog(self) -> None:
         try:
@@ -1179,6 +1305,12 @@ class CensorConfigWindow(QWidget):
 
     def closeEvent(self, event) -> None:  # noqa: N802
         self._cancel_copy()
+        if self.preview is not None:
+            self.preview.deactivate()
+            if self.preview_window is not None:
+                window, self.preview_window = self.preview_window, None
+                window.release()
+                window.close()
         if self.session is not None:
             self.session.flush()
         super().closeEvent(event)

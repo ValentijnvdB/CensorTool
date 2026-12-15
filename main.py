@@ -576,6 +576,10 @@ def run_mode(args, input_path: Path, output_path: Path, command: list[str] | Non
     elif args.mode in ['http', 'https']:
         serve_http(args.host, args.port, args.ssl_cert, args.ssl_key, args.ssl, args.debug)
 
+    elif args.mode == 'preview':  # internal: the GUI's preview (app/preview.py), commands on stdin
+        from app.preview import run_preview
+        run_preview(args.censor_config)
+
     else:
         raise ValueError(f'Unknown mode: {args.mode}')
 

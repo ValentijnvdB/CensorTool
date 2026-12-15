@@ -5,6 +5,7 @@ Where the GUI keeps its files: configs/_gui/ ('_' folders are not profiles, see 
     configs/_gui/<profile>/gui_censor.yml       the GUI's censor settings for the profile (gui.model.censor)
     configs/_gui/<profile>/censor_config.yml    generated from gui_censor.yml; the modes read it (--censor-config)
     configs/_gui/<profile>/cache.yml            the profile's labels and censor styles (gui.model.cache)
+    configs/_gui/<profile>/preview/             copies of the pictures in the preview (gui.model.preview)
 """
 from __future__ import annotations
 
@@ -35,6 +36,10 @@ def gui_censor_file(profile: str) -> Path:
 
 def censor_config_file(profile: str) -> Path:
     return profile_dir(profile) / 'censor_config.yml'
+
+
+def preview_dir(profile: str) -> Path:
+    return profile_dir(profile) / 'preview'
 
 
 def cache_file(profile: str) -> Path:
