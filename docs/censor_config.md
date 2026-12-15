@@ -239,9 +239,28 @@ radius:
 mode:
   type: choice
   choices: [fine, coarse]   # default: the first choice
+blocks:
+  type: int
+  min: 1
+  default: 14        # with auto: the value the field starts at once it is set
+  auto: from strength
 ```
 
+`auto` (optional, for int, float, bool, str and choice) marks an option the style can pick itself, e.g. from a
+`strength` preset: the GUI leaves it out of the config until it is set, shows it as `auto (from strength)` and can
+set it back. `auto: true` shows just `auto`. Without `auto`, the GUI writes the option's default when a feature picks
+the style, which would override such a preset.
+
 An entry the GUI can't use is skipped with a warning.
+
+#### settings.yml (optional)
+
+A style can keep settings of its own in a `settings.yml` in its folder, which it reads itself (like the
+[ai_remove](examples/custom_censor_style/ai_remove/) example). Unlike options they are the same for every profile, and
+a censor config can't change them, so they suit anything HTTP clients must not choose: hosts, ports, files. The GUI
+edits them under the gear › **Custom styles**: each value's type comes from the value in the file, its description
+from the comment after it, and the comment at the top of the file describes the file. Comments are kept when it
+saves.
 
 #### icon.svg or icon.png (optional, for the GUI)
 

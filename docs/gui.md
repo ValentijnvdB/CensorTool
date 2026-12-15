@@ -63,7 +63,9 @@ half a second, without a restart.
 - **Censor style**: click a style to use it for the selected feature. Each style remembers its own settings, so
   switching back restores them. Custom styles ([custom censor styles](censor_config.md#custom-censor-styles)) are
   listed too; an `options.yml` next to the style describes its settings, without one the sidebar shows a simple
-  key/value editor. An `icon.svg` or `icon.png` next to it is its picture on the tiles
+  key/value editor. Options a style can pick itself (e.g. from its `strength`) show as **auto** until they are set;
+  **↺** sets one back to auto ([details](censor_config.md#optionsyml-optional-for-the-gui)). An `icon.svg` or
+  `icon.png` next to it is its picture on the tiles
   ([details](censor_config.md#iconsvg-or-iconpng-optional-for-the-gui)).
 - **Border**, **Overlay** (a sticker or text) and **Inverse**: switches for the selected feature, with their settings
   in the sidebar when they are on.
@@ -78,13 +80,16 @@ half a second, without a restart.
 - **Copy**: copies settings from the selected feature to another one. Select the source, press **Copy**, then click
   the target. **Esc** or pressing Copy again cancels. By default everything is copied; right-click Copy to choose
   what (style, border, overlay, inverse, shape and advanced settings). The choice is remembered.
-- **⚙** (gear): settings, in two tabs.
+- **⚙** (gear): settings, in three tabs.
   - **Censoring**: settings for all features of the profile: the inverse censor style, forced inverse censoring,
     merging overlapping areas and borders, the watermark, and the stickers and custom styles folders.
   - **General**: what the tiles show, for every profile: **Feature background pictures**, **Style background
     pictures** (on the style, Border, Overlay and Inverse tiles), and on the feature tiles the **Censor style
     picture** and **Censor style name**. Hidden background pictures are kept, and
     come back when switched on again.
+  - **Custom styles**: the `settings.yml` of each custom style that has one, such as the ComfyUI host and workflow
+    of `ai_remove` ([details](censor_config.md#settingsyml-optional)). These are the style's own settings, for every
+    profile. Changes are saved straight away, keeping the file's comments.
 
 A bar between the feature tiles and the censor style tiles divides the height between them: drag it to give one
 more room. Until it is dragged, the style tiles get the height they need and the feature tiles the rest. In each

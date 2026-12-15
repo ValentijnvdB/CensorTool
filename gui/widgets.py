@@ -10,12 +10,42 @@ from PySide6.QtCore import QEasingCurve, QPropertyAnimation, QRectF, QSize, Qt, 
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (QSplitter, QSplitterHandle, QAbstractButton, QCheckBox, QColorDialog, QComboBox, QDoubleSpinBox, QFileDialog,
                                QFormLayout, QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton, QSizePolicy, QSpinBox,
-                               QVBoxLayout, QWidget, QWidgetAction)
+                               QToolButton, QVBoxLayout, QWidget, QWidgetAction)
 
 from gui import theme
-from gui.model.options import OptionSpec
+from gui.model.options import OptionSpec, auto_text
 
 INT_LIMIT = 2_147_483_647
+AUTO = object()  # the value of an auto option that is not set (OptionForm leaves it out of values())
+
+
+class _AutoNumber:
+    """
+    A spin box for an auto option: one step below its range means 'auto' (shown as text). Stepping up out of auto
+    starts at `start`, not at the bottom of the range.
+    """
+
+    def _setup_auto(self, sentinel, start, text: str) -> None:
+        self.sentinel, self.start = sentinel, start
+        self.setMinimum(sentinel)
+        self.setSpecialValueText(text)
+
+    def is_auto(self) -> bool:
+        return abs(self.value() - self.sentinel) < 1e-9
+
+    def stepBy(self, steps: int) -> None:  # noqa: N802
+        if self.is_auto() and steps > 0 and self.start is not None:
+            self.setValue(self.start)
+            return
+        super().stepBy(steps)
+
+
+class AutoSpinBox(_AutoNumber, QSpinBox):
+    pass
+
+
+class AutoDoubleSpinBox(_AutoNumber, QDoubleSpinBox):
+    pass
 TILE_TITLE_PT = 11.5  # QLabel#tileTitle in the theme
 
 
@@ -488,6 +518,8 @@ class OptionForm(QWidget):
 
     def _make(self, spec: OptionSpec) -> QWidget:
         key, kind = spec.key, spec.kind
+        if spec.auto:
+            return self._make_auto(spec)
         if kind == 'bool':
             w = ToggleSwitch()
             w.toggled.connect(self._changed(key))
@@ -577,15 +609,76 @@ class OptionForm(QWidget):
         self._getters[key], self._setters[key] = w.text, lambda v, w=w: w.setText(str(v))
         return w
 
+    def _make_auto(self, spec: OptionSpec) -> QWidget:
+        """A field for an auto option (spec.auto): its getter gives AUTO while it is not set."""
+        key, kind, text = spec.key, spec.kind, auto_text(spec)
+        if kind in ('choice', 'bool'):
+            choices = list(spec.choices) if kind == 'choice' else [True, False]
+            texts = self.choice_texts.get(key, {}) if kind == 'choice' else {True: 'On', False: 'Off'}
+            w = QComboBox()
+            w.addItems([text] + [texts.get(c, str(c)) for c in choices])
+            w.currentIndexChanged.connect(self._changed(key))
+            self._getters[key] = lambda w=w: AUTO if w.currentIndex() == 0 else choices[w.currentIndex() - 1]
+            self._setters[key] = lambda v, w=w: w.setCurrentIndex(choices.index(v) + 1 if v in choices else 0)
+            return w
+        if kind == 'str':
+            w = QLineEdit()
+            w.setPlaceholderText(text)
+            w.textChanged.connect(self._changed(key))
+            self._getters[key] = lambda w=w: w.text() if w.text() else AUTO
+            self._setters[key] = lambda v, w=w: w.setText('' if v is AUTO else str(v))
+            return w
+        # int or float
+        if kind == 'int':
+            w = AutoSpinBox()
+            low = int(spec.minimum) if spec.minimum is not None else -INT_LIMIT + 1
+            w.setMaximum(int(spec.maximum) if spec.maximum is not None else INT_LIMIT)
+            w._setup_auto(low - 1, int(spec.default) if spec.default is not None else None, text)
+            number = int
+        else:
+            w = AutoDoubleSpinBox()
+            w.setDecimals(3)
+            w.setSingleStep(0.05)
+            low = float(spec.minimum) if spec.minimum is not None else -1e9
+            w.setMaximum(float(spec.maximum) if spec.maximum is not None else 1e9)
+            w._setup_auto(round(low - 0.05, 3), float(spec.default) if spec.default is not None else None, text)
+            number = float
+        reset = QToolButton()
+        reset.setText('↺')
+        reset.setAutoRaise(True)
+        reset.setToolTip(f"Back to {text}")
+        reset.clicked.connect(lambda: w.setValue(w.sentinel))
+
+        def changed(*_):
+            reset.setVisible(not w.is_auto())
+            self.valuesChanged.emit(key)
+        w.valueChanged.connect(changed)
+        self._getters[key] = lambda: AUTO if w.is_auto() else number(w.value())
+
+        def set_value(v):
+            w.setValue(w.sentinel if v is AUTO else number(v))
+            reset.setVisible(not w.is_auto())
+        self._setters[key] = set_value
+        holder = QWidget()
+        row = QHBoxLayout(holder)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(4)
+        row.addWidget(w, 1)
+        row.addWidget(reset)
+        holder.setToolTip(spec.description)
+        return holder
+
     def values(self) -> dict[str, Any]:
-        return {key: getter() for key, getter in self._getters.items()}
+        """The values; auto options that are not set are left out."""
+        values = {key: getter() for key, getter in self._getters.items()}
+        return {key: value for key, value in values.items() if value is not AUTO}
 
     def set_values(self, values: dict[str, Any]) -> None:
         """Set the shown values (missing keys get their default) without emitting valuesChanged."""
         self.blockSignals(True)
         try:
             for spec in self.specs:
-                value = values.get(spec.key, copy.deepcopy(spec.default))
+                value = values.get(spec.key, AUTO if spec.auto else copy.deepcopy(spec.default))
                 widget = self.widgets[spec.key]
                 for child in [widget, *widget.findChildren(QWidget)]:
                     child.blockSignals(True)

@@ -45,3 +45,21 @@ name: {type: str}
     assert specs['mode'].default == 'fine'
     assert specs['tint'].label == 'Tint color'
     assert len(result.warnings) == 2
+
+
+def test_auto_options_are_left_out_until_set(tmp_path):
+    from gui.model.options import auto_text, defaults
+    (tmp_path / 'glitch').mkdir()
+    (tmp_path / 'glitch' / 'options.yml').write_text("""
+strength: {type: choice, choices: [low, high]}
+blocks: {type: int, min: 1, default: 14, auto: from strength}
+seed: {type: int, min: 0, auto: true}
+tint: {type: color, auto: from strength}
+""")
+    result = custom_style_options(tmp_path, 'glitch')
+    specs = {s.key: s for s in result.specs}
+    assert list(specs) == ['strength', 'blocks', 'seed']  # color can't be auto
+    assert len(result.warnings) == 1
+    assert specs['blocks'].auto == 'from strength' and specs['blocks'].default == 14
+    assert auto_text(specs['blocks']) == 'auto (from strength)' and auto_text(specs['seed']) == 'auto'
+    assert defaults(result.specs) == {'strength': 'low'}

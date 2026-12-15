@@ -1,22 +1,25 @@
 """
 The settings popup (the gear): Censoring (the profile's global censor settings: inverse censoring, merging, watermark
-and folders) and General (what the feature tiles show, for every profile).
+and folders), General (what the feature tiles show, for every profile) and Custom styles (the settings.yml of each
+custom style that has one, for every profile).
 """
 from __future__ import annotations
 
 from typing import Callable, Optional
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import (QComboBox, QDialog, QFormLayout, QHBoxLayout, QLabel, QPushButton, QTabWidget,
-                               QVBoxLayout, QWidget)
+from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtWidgets import (QComboBox, QDialog, QFormLayout, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea,
+                               QTabWidget, QVBoxLayout, QWidget)
 
-from gui.model.censor import GuiCensorConfig
+from gui.model.censor import GuiCensorConfig, custom_style_key
 from gui.model.options import OptionSpec
+from gui.model.style_settings import StyleSettingsFile, find_style_settings, save_style_settings
 from gui.model.state import GuiState
 from gui.styles import StyleCatalog, style_title
 from gui.widgets import OptionForm, ToggleSwitch
 
 DEFAULT_DIR_HINT = '(default)'
+STYLE_SETTINGS_DELAY_MS = 400  # a settings.yml is written this long after the last edit (and when the popup closes)
 
 INVERSE_STYLES = ('blur', 'pixel', 'bar')  # plus custom styles: censor_config_schema.INVERSE_CENSOR_STYLES
 
@@ -60,6 +63,16 @@ class GlobalSettingsDialog(QDialog):
         self.tabs.addTab(censor_page, 'Censoring')
         if state is not None:
             self.tabs.addTab(self._build_general_page(state), 'General')
+        self._style_settings: dict[str, tuple[StyleSettingsFile, OptionForm, QLabel]] = {}
+        self._pending: set[str] = set()  # style settings files with unsaved edits
+        self._save_timer = QTimer(self)
+        self._save_timer.setSingleShot(True)
+        self._save_timer.setInterval(STYLE_SETTINGS_DELAY_MS)
+        self._save_timer.timeout.connect(self.save_style_settings)
+        self.styles_page = self._build_styles_page()
+        self.tabs.addTab(self.styles_page, 'Custom styles')
+        self.tabs.currentChanged.connect(
+            lambda index: self._fill_styles_page() if self.tabs.widget(index) is self.styles_page else None)
 
         title = QLabel('Inverse censoring')
         title.setObjectName('h2')
@@ -157,6 +170,98 @@ class GlobalSettingsDialog(QDialog):
         layout.addLayout(form)
         layout.addStretch(1)
         return page
+
+    # ------------------------------------------------------------ custom styles' settings.yml
+
+    def _build_styles_page(self) -> QWidget:
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        self.styles_inner = QWidget()
+        self.styles_layout = QVBoxLayout(self.styles_inner)
+        self.styles_layout.setContentsMargins(6, 14, 12, 6)
+        self.styles_layout.setSpacing(10)
+        scroll.setWidget(self.styles_inner)
+        self._fill_styles_page()
+        return scroll
+
+    def _fill_styles_page(self) -> None:
+        """(Re)build the page from the custom styles folder (it may have changed on the Censoring tab)."""
+        self.save_style_settings()
+        while self.styles_layout.count():
+            item = self.styles_layout.takeAt(0)
+            if item.widget() is not None:
+                item.widget().hide()
+                item.widget().deleteLater()
+        self._style_settings.clear()
+        folder = self.config.globals.styles_dir()
+        hint = QLabel(f"The settings some custom styles keep in a settings.yml in their folder, for every profile. "
+                      f"Changes are saved straight away and used from the next picture on.\n{folder}")
+        hint.setObjectName('muted')
+        hint.setWordWrap(True)
+        self.styles_layout.addWidget(hint)
+        found = find_style_settings(folder)
+        if not found:
+            none = QLabel('None of the custom styles in this folder has a settings.yml.')
+            none.setWordWrap(True)
+            self.styles_layout.addWidget(none)
+        for settings in found:
+            self.styles_layout.addWidget(self._style_settings_section(settings))
+        self.styles_layout.addStretch(1)
+
+    def _style_settings_section(self, settings: StyleSettingsFile) -> QWidget:
+        box = QWidget()
+        layout = QVBoxLayout(box)
+        layout.setContentsMargins(0, 8, 0, 0)
+        layout.setSpacing(6)
+        title = QLabel(style_title(custom_style_key(settings.name)))
+        title.setObjectName('h2')
+        title.setToolTip(str(settings.path))
+        layout.addWidget(title)
+        if settings.description:
+            text = QLabel(settings.description)
+            text.setObjectName('muted')
+            text.setWordWrap(True)
+            layout.addWidget(text)
+        error = QLabel(settings.error)
+        error.setObjectName('error')
+        error.setWordWrap(True)
+        error.setVisible(bool(settings.error))
+        if settings.error:
+            layout.addWidget(error)
+            return box
+        folder = str(settings.folder)
+        form = OptionForm(settings.specs, settings.values,
+                          start_dirs={spec.key: folder for spec in settings.specs if spec.kind == 'file'})
+        form.valuesChanged.connect(lambda _key, name=settings.name: self._style_setting_changed(name))
+        layout.addWidget(form)
+        layout.addWidget(error)
+        self._style_settings[settings.name] = (settings, form, error)
+        return box
+
+    def _style_setting_changed(self, name: str) -> None:
+        self._pending.add(name)
+        self._save_timer.start()
+
+    def save_style_settings(self) -> None:
+        """Write the style settings files with unsaved edits."""
+        self._save_timer.stop()
+        for name in sorted(self._pending):
+            if name not in self._style_settings:
+                continue
+            settings, form, error = self._style_settings[name]
+            try:
+                save_style_settings(settings, form.values())
+                error.hide()
+            except Exception as e:  # noqa: BLE001 - OSError or a YAML error: show it, keep the edits
+                error.setText(f"Could not save {settings.path}: {e}")
+                error.show()
+                continue
+        self._pending.clear()
+
+    def done(self, result: int) -> None:
+        self.save_style_settings()
+        super().done(result)
 
     def _set_display(self, key: str, on: bool) -> None:
         setattr(self.state, key, on)

@@ -14,6 +14,9 @@ key/value editor. options.yml maps each option to its description:
       choices: [a, b]    # choice only
       label: Radius      # optional, default: the key with '_' as spaces, capitalized
       description: How far pixels are scattered.   # optional, shown as a tooltip
+      auto: from strength   # optional: the option is left out of the config until it is set (the style then
+                            # picks a value itself, e.g. from another option); the form shows 'auto (from
+                            # strength)'. default is then the value the field starts at. Not for color and list.
 """
 from __future__ import annotations
 
@@ -29,6 +32,7 @@ from server.censor_config_schema import SCHEMA
 from .files import read_yaml_dict
 
 KINDS = ('int', 'float', 'bool', 'str', 'color', 'choice', 'list')
+AUTO_KINDS = ('int', 'float', 'bool', 'str', 'choice')  # the kinds that can be 'auto' (left out until set)
 OPTIONS_FILE = 'options.yml'
 
 BUILTIN_STYLES = ('blur', 'pixel', 'bar', 'debug')
@@ -45,10 +49,16 @@ class OptionSpec:
     minimum: Optional[float] = None
     maximum: Optional[float] = None
     choices: tuple = ()
+    auto: str = ''                  # not empty: left out until set, shown as 'auto (<auto>)' (AUTO_KINDS)
 
     def __post_init__(self):
         if not self.label:
             object.__setattr__(self, 'label', default_label(self.key))
+
+
+def auto_text(spec: OptionSpec) -> str:
+    """What a form shows for an auto option that is not set."""
+    return 'auto' if spec.auto == 'auto' else f"auto ({spec.auto})"
 
 
 def default_label(key: str) -> str:
@@ -57,7 +67,8 @@ def default_label(key: str) -> str:
 
 
 def defaults(specs: list[OptionSpec]) -> dict[str, Any]:
-    return {spec.key: copy.deepcopy(spec.default) for spec in specs}
+    """The values a form starts with: auto options are left out."""
+    return {spec.key: copy.deepcopy(spec.default) for spec in specs if not spec.auto}
 
 
 # ---------------------------------------------------------------- from the schema
@@ -188,9 +199,13 @@ def _parse_custom_option(key: str, d: Any) -> OptionSpec:
         if not isinstance(default, list):
             raise ValueError("default must be a list")
         default = [str(v) for v in default]
+    auto = d.get('auto')
+    auto = '' if auto in (None, False) else ('auto' if auto is True else (str(auto).strip() or 'auto'))
+    if auto and kind not in AUTO_KINDS:
+        raise ValueError(f"auto is not available for type {kind}")
     return OptionSpec(key=str(key), kind=kind, default=default, label=str(d.get('label') or ''),
                       description=str(d.get('description') or ''), minimum=minimum, maximum=maximum,
-                      choices=choices)
+                      choices=choices, auto=auto)
 
 
 def custom_style_options(styles_dir: Path, name: str) -> CustomStyleOptions:

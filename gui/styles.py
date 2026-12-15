@@ -8,6 +8,7 @@ import yaml
 from PySide6.QtWidgets import QLabel, QPlainTextEdit, QVBoxLayout, QWidget
 
 from gui.model.censor import builtin_defaults, custom_style_name
+from gui.model.style_settings import SETTINGS_FILE
 from gui.model.options import (BUILTIN_STYLES, CustomStyleOptions, OptionSpec, builtin_style_options,
                                custom_style_options, defaults)
 from gui.widgets import OptionForm
@@ -81,12 +82,19 @@ class StyleCatalog:
         if specs is None:
             return YamlOptionsEditor(settings, on_change)
         if not specs:
-            note = QLabel(DESCRIPTIONS.get(style, 'This style has no settings.'))
+            text = DESCRIPTIONS.get(style, 'This style has no options.')
+            name = custom_style_name(style)
+            if name is not None and (self.styles_dir / name / SETTINGS_FILE).is_file():
+                text += ' Its own settings (settings.yml, for every profile) are under the gear › Custom styles.'
+            note = QLabel(text)
             note.setObjectName('muted')
             note.setWordWrap(True)
             return note
         form = OptionForm(specs, settings)
-        form.valuesChanged.connect(lambda _key: on_change({**settings, **form.values()}))
+        shown = {spec.key for spec in specs}
+        # (an auto option set back to auto is left out: so are the form's keys that values() does not give)
+        form.valuesChanged.connect(lambda _key: on_change(
+            {**{k: v for k, v in settings.items() if k not in shown}, **form.values()}))
         return form
 
 

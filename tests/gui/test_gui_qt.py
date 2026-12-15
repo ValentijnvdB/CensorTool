@@ -681,7 +681,7 @@ def test_general_settings_choose_what_the_tiles_show(censor_window, tmp_path, mo
 
     w._open_global_settings()
     dialog = w._global_dialog
-    assert [dialog.tabs.tabText(i) for i in range(dialog.tabs.count())] == ['Censoring', 'General']
+    assert [dialog.tabs.tabText(i) for i in range(dialog.tabs.count())] == ['Censoring', 'General', 'Custom styles']
     switches = dialog.display_switches
     switches['show_backgrounds'].toggle()
     assert not tile.has_background() and tile.background_saved  # hidden, not removed
@@ -849,3 +849,56 @@ def test_the_split_is_right_when_the_window_opens(censor_window):
     w.resize(1300, 900)
     _settle()
     assert abs(share() - 0.65) < 0.01
+
+
+def test_auto_options_in_a_form(app):
+    from gui.widgets import AutoSpinBox, OptionForm
+    specs = [OptionSpec('strength', 'choice', 'low', choices=('low', 'high')),
+             OptionSpec('blocks', 'int', 14, minimum=1, auto='from strength'),
+             OptionSpec('shift', 'float', 0.12, minimum=0, maximum=1, auto='from strength'),
+             OptionSpec('base', 'choice', 'pixel', choices=('pixel', 'blur'), auto='from strength')]
+    form = OptionForm(specs, {'strength': 'high'})
+    assert form.values() == {'strength': 'high'}  # the auto ones are left out
+    blocks = form.widgets['blocks'].findChild(AutoSpinBox)
+    assert blocks.text() == 'auto (from strength)'
+    blocks.stepBy(1)  # out of auto: starts at the default, not at the minimum
+    assert form.values()['blocks'] == 14
+    form.widgets['base'].setCurrentIndex(2)
+    assert form.values() == {'strength': 'high', 'blocks': 14, 'base': 'blur'}
+    form.set_values({'shift': 0.3})
+    assert form.values() == {'strength': 'low', 'shift': 0.3}  # set_values: missing auto keys are auto
+
+
+def test_an_auto_option_set_back_to_auto_leaves_the_settings(app, tmp_path):
+    from PySide6.QtWidgets import QToolButton
+    from gui.styles import StyleCatalog
+    (tmp_path / 'glitch').mkdir()
+    (tmp_path / 'glitch' / 'options.yml').write_text(
+        "strength: {type: choice, choices: [low, high]}\nblocks: {type: int, min: 1, default: 14, auto: yes}\n")
+    catalog = StyleCatalog(['custom, glitch'], tmp_path)
+    seen = []
+    editor = catalog.settings_editor('custom, glitch', {'strength': 'high', 'blocks': 20}, seen.append)
+    reset = editor.widgets['blocks'].findChild(QToolButton)
+    assert reset.isVisibleTo(editor)
+    reset.click()
+    assert seen[-1] == {'strength': 'high'}
+
+
+def test_custom_style_settings_tab_saves_settings_yml(app, tmp_path):
+    pytest.importorskip('ruamel.yaml')
+    from gui.global_settings import GlobalSettingsDialog
+    from gui.model.censor import GuiCensorConfig
+    from gui.styles import StyleCatalog
+    folder = tmp_path / 'styles' / 'remote'
+    folder.mkdir(parents=True)
+    (folder / 'style.py').write_text('')
+    (folder / 'settings.yml').write_text('# Remote settings.\nport: 8188  # the port\n')
+    config = GuiCensorConfig()
+    config.globals.custom_styles_dir = str(tmp_path / 'styles')
+    dialog = GlobalSettingsDialog(config, StyleCatalog([], tmp_path / 'styles'))
+    assert dialog.tabs.tabText(dialog.tabs.count() - 1) == 'Custom styles'
+    _settings, form, _error = dialog._style_settings['remote']
+    form.widgets['port'].setValue(9000)
+    assert 'port: 8188' in (folder / 'settings.yml').read_text()  # written after a pause, or on close
+    dialog.accept()
+    assert (folder / 'settings.yml').read_text() == '# Remote settings.\nport: 9000  # the port\n'
