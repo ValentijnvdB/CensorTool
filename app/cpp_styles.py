@@ -3,7 +3,10 @@ Building custom censor styles for the cpp backend: <custom_styles_dir>/<name>/st
 library (a plugin, see censor_core's censor_style_plugin.h), which censor_core loads from the style's plugin_path.
 
 Builds are cached in cache/custom_styles/<name>-<hash>.so. The hash covers the style's source files, its
-build.yml, the plugin header and the compiler, so a style is only rebuilt when one of them changes.
+build.yml, its folder, the plugin header and the compiler, so a style is only rebuilt when one of them changes.
+
+CS_STYLE_DIR is defined as the style's folder (a string literal), so a plugin can read files next to style.cpp
+(the built plugin itself lives in the cache).
 
 An optional build.yml next to style.cpp adds compiler flags:
 
@@ -82,6 +85,12 @@ def _source_files(folder: Path) -> list[Path]:
     return sorted(files, key=lambda p: p.relative_to(folder).as_posix())
 
 
+def _style_dir_define(folder: Path) -> str:
+    """-DCS_STYLE_DIR="<folder>", escaped as a C string literal (the compiler is run without a shell)."""
+    escaped = str(folder.resolve()).replace('\\', '\\\\').replace('"', '\\"')
+    return f'-DCS_STYLE_DIR="{escaped}"'
+
+
 def _build_flags(folder: Path, name: str) -> tuple[list[str], list[str]]:
     path = folder / BUILD_FILE
     if not path.is_file():
@@ -135,7 +144,7 @@ def build_style(styles_dir: Path | str, name: str) -> Path:
     cxxflags, ldflags = _build_flags(folder, name)
     digest = hashlib.sha256()
     for part in (header.read_bytes(), compiler.encode(), _compiler_version(compiler).encode(),
-                 repr((BASE_FLAGS, cxxflags, ldflags)).encode()):
+                 repr((BASE_FLAGS, _style_dir_define(folder), cxxflags, ldflags)).encode()):
         digest.update(part)
         digest.update(b'\0')
     for path in files:
@@ -160,7 +169,7 @@ def _compile(compiler: str, include_dir: Path, folder: Path, source: Path, outpu
              ldflags: list[str], name: str) -> None:
     output.parent.mkdir(parents=True, exist_ok=True)
     tmp = output.with_name(f".{output.name}.{os.getpid()}.tmp")
-    command = [compiler, *BASE_FLAGS, *cxxflags, f'-I{include_dir}', f'-I{folder}', str(source), '-o', str(tmp),
+    command = [compiler, *BASE_FLAGS, _style_dir_define(folder), *cxxflags, f'-I{include_dir}', f'-I{folder}', str(source), '-o', str(tmp),
                *ldflags]
     try:
         result = subprocess.run(command, capture_output=True, text=True, timeout=COMPILE_TIMEOUT_SECONDS)

@@ -18,7 +18,7 @@ configs/
 
 | File | Contents | Reference |
 |------|----------|-----------|
-| `config.yml` | General settings: video sampling rate, live capture region, ComfyUI connection, server. | [config.md](config.md) |
+| `config.yml` | General settings: video sampling rate, live capture region, server. | [config.md](config.md) |
 | `pipeline.yml` | The backend, which models run, and on which device. | [pipeline_config.md](pipeline_config.md) |
 | `censor_config.yml` | What is censored and how. | [censor_config.md](censor_config.md) |
 
@@ -92,5 +92,17 @@ while relative `--input`/`--output` paths still resolve from where you ran it:
 CENSORTOOL_HOME=/path/to/CensorTool python /path/to/CensorTool/main.py file -i photo.jpg
 ```
 
-Relative paths in the config files (models in `pipeline.yml`, `stickers_dir`, `comfy_workflow`) are relative to the
+Relative paths in the config files (models in `pipeline.yml`, `stickers_dir`, `custom_styles_dir`) are relative to the
 instance folder too. Only `data/assets/`, which ships with the program, is always read from the install.
+
+Environment variables can also be set in a `.env` file, in the working directory or the instance folder. A variable
+that is already set in the environment wins over `.env`.
+
+| Variable                       | Meaning                                                                                          |
+|--------------------------------|--------------------------------------------------------------------------------------------------|
+| `CENSORTOOL_HOME`              | The instance folder (only from the environment or a `.env` in the working directory).            |
+| `CENSORTOOL_CUSTOM_STYLES_DIR` | Default `custom_styles_dir` when the profile's `censor_config.yml` sets none; relative to the instance folder. |
+
+```
+CENSORTOOL_CUSTOM_STYLES_DIR=./custom_censor_style
+```

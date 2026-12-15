@@ -485,25 +485,25 @@ class TestCensorConfig:
 
 class TestGetDefaultCensorConfig:
 
-    def test_strips_comfy_settings_and_leaves_stored_config_untouched(self):
+    def test_strips_plugin_paths_and_leaves_stored_config_untouched(self):
         from server import helpers
 
-        comfy = {"comfy_host": "localhost", "comfy_port": 8188, "comfy_workflow": "/home/me/workflow.json"}
+        style = {"type": "custom", "name": "mine", "plugin_path": "/srv/cache/custom_styles/mine.so"}
         stored = {
             "features_to_censor": ["FACE_FEMALE", "FACE_MALE"],
-            "default_censor_config": {"censor_style": {"type": "ai_remove", **comfy}},
-            "feature_overrides": {"FACE_FEMALE": {"censor_style": {"type": "ai_remove", **comfy}},
+            "default_censor_config": {"censor_style": dict(style)},
+            "feature_overrides": {"FACE_FEMALE": {"censor_style": dict(style)},
                                   "FACE_MALE": None},
             "inverse_censor_style": {"type": "blur", "strength": 31},
         }
         with patch.object(helpers, "_default_censor_config", stored):
             config = helpers.get_default_censor_config()
 
-        assert config["default_censor_config"]["censor_style"] == {"type": "ai_remove"}
-        assert config["feature_overrides"]["FACE_FEMALE"]["censor_style"] == {"type": "ai_remove"}
+        assert config["default_censor_config"]["censor_style"] == {"type": "custom", "name": "mine"}
+        assert config["feature_overrides"]["FACE_FEMALE"]["censor_style"] == {"type": "custom", "name": "mine"}
         assert config["feature_overrides"]["FACE_MALE"] is None
         assert config["inverse_censor_style"] == {"type": "blur", "strength": 31}
-        assert stored["default_censor_config"]["censor_style"]["comfy_host"] == "localhost"
+        assert stored["default_censor_config"]["censor_style"]["plugin_path"] == style["plugin_path"]
 
     def test_raises_when_pipeline_not_started(self):
         from server import helpers

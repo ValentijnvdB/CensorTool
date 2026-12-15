@@ -375,8 +375,7 @@ def test_profile_settings_dialog_saves_on_save_only(app, profile, configs_dir):
         'backend: python  # comment\nmodels:\n  - name: m\n    path: m.onnx\n')
     (configs_dir / 'test' / 'config.yml').write_text(
         'video_censor_fps: 15\nlive_cap_top: 0\nlive_cap_left: 0\nlive_cap_height: 1080\nlive_cap_width: 1920\n'
-        'live_show_fps: false\nlive_cursor_color: [1, 2, 3]\ncomfy_host: localhost\ncomfy_port: 8188\n'
-        'comfy_workflow: w.json\n')
+        'live_show_fps: false\nlive_cursor_color: [1, 2, 3]\n')
     dialog = ProfileSettingsDialog(ProfileSettings('test'))
     assert not dialog.save_button.isEnabled()          # nothing changed
     assert 'does not exist' in dialog.warnings.text()  # m.onnx

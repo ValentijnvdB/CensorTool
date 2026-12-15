@@ -12,11 +12,11 @@ from gui.model.options import (BUILTIN_STYLES, CustomStyleOptions, OptionSpec, b
                                custom_style_options, defaults)
 from gui.widgets import OptionForm
 
-TITLES = {'blur': 'Blur', 'pixel': 'Pixelate', 'bar': 'Bar', 'ai_remove': 'AI remove', 'debug': 'Debug'}
+TITLES = {'blur': 'Blur', 'pixel': 'Pixelate', 'bar': 'Bar', 'debug': 'Debug'}
+CUSTOM_TITLES = {'ai_remove': 'AI remove'}  # custom styles whose folder name reads badly as a title
 # the order of the style tiles; custom styles follow, alphabetically
-ORDER = ('blur', 'pixel', 'bar', 'ai_remove', 'debug')
+ORDER = ('blur', 'pixel', 'bar', 'debug')
 DESCRIPTIONS = {
-    'ai_remove': 'Inpaints with the ComfyUI workflow from config.yml. Needs a running ComfyUI server. Slow.',
     'debug': 'Draws the outline, label and score instead of censoring. For tuning.',
 }
 
@@ -24,7 +24,7 @@ DESCRIPTIONS = {
 def style_title(style: str) -> str:
     name = custom_style_name(style)
     if name is not None:
-        return name.replace('_', ' ').capitalize()
+        return CUSTOM_TITLES.get(name) or name.replace('_', ' ').capitalize()
     return TITLES.get(style, style)
 
 

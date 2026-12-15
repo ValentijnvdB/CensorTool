@@ -31,7 +31,7 @@ from .files import read_yaml_dict
 KINDS = ('int', 'float', 'bool', 'str', 'color', 'choice', 'list')
 OPTIONS_FILE = 'options.yml'
 
-BUILTIN_STYLES = ('blur', 'pixel', 'bar', 'ai_remove', 'debug')
+BUILTIN_STYLES = ('blur', 'pixel', 'bar', 'debug')
 OVERLAY_TYPES = ('sticker', 'text')
 
 

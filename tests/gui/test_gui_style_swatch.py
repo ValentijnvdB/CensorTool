@@ -24,7 +24,7 @@ def middle(pixmap) -> QColor:
 
 
 def test_every_style_has_a_picture(app):
-    for style in ('blur', 'pixel', 'bar', 'ai_remove', 'debug', 'custom, anything'):
+    for style in ('blur', 'pixel', 'bar', 'debug', 'custom, anything'):
         pixmap = swatch(style, scale=1)
         assert (pixmap.width(), pixmap.height()) == SIZE and not pixmap.isNull()
 

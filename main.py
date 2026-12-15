@@ -84,10 +84,16 @@ def parse_input_path(input_path: Path, recursive: bool) -> dict[Literal['imgs', 
     return files
 
 
-def censor_files(input_path: Path, output_path: Path, recursive: bool, progress_format: str = 'bar', **kwargs):
+def censor_files(input_path: Path, output_path: Path, recursive: bool, skip_videos: bool = False,
+                 progress_format: str = 'bar', **kwargs):
+    """Censor the images and videos (and GIFs) in input_path. skip_videos: censor only the images."""
     from app.image import censor_images
     from app.progress import Progress
     from app.video import censor_videos
+
+    if skip_videos and input_path is not None and input_path.is_file() and is_video(input_path):
+        logger.warning(f"'{input_path}' is a video or GIF, which --skip-videos skips: nothing to censor.")
+        return
 
     try:
         input_files = parse_input_path(input_path, recursive)
@@ -96,6 +102,13 @@ def censor_files(input_path: Path, output_path: Path, recursive: bool, progress_
         if progress_format == 'json':
             sys.exit(1)  # a program reading the progress must not mistake this for an empty run
         return
+
+    if skip_videos and input_files['videos']:
+        logger.info(f"Skipping {len(input_files['videos'])} videos and GIFs (--skip-videos).")
+        input_files['videos'] = []
+        if not input_files['imgs']:
+            logger.info(f"No images in '{input_path}', nothing to censor.")
+            return
 
     start_time = time.perf_counter_ns()
     images = input_files['imgs']
@@ -358,6 +371,8 @@ def main():
     flags_parser.add_argument('--override-cache', action='store_true', help='Recompute features by overriding the cache.')
     flags_parser.add_argument('--skip-existing', action='store_true',
                         help='Whether to skip files that already exist in the output directory.')
+    flags_parser.add_argument('--skip-videos', action='store_true',
+                        help='File mode: censor only the images, skip videos and GIFs.')
     flags_parser.add_argument('--only-analyze', action='store_true',
                         help='Whether to only analyze the images and videos (does not apply censoring).')
     flags_parser.add_argument("-r", "--recursive", action='store_true', help="Recursively censor all files subdirectories of the input directory.")
@@ -550,6 +565,7 @@ def run_mode(args, input_path: Path, output_path: Path, command: list[str] | Non
         censor_files(
             input_path, output_path,
             recursive=args.recursive,
+            skip_videos=args.skip_videos,
             override_cache=args.override_cache,
             skip_existing=args.skip_existing,
             only_analyze=args.only_analyze,

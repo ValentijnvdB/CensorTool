@@ -113,8 +113,7 @@ LANDMARK_SETTINGS = [
     _s('threads', 'str', '', "CPU threads for this model. Empty: the profile's setting.", unset=''),
 ]
 
-VIDEO, CAPTURE, LIVE, SERVER, COMFY = 'Video', 'Live capture area', 'Live, webcam and overlay', 'HTTP server', \
-    'AI remove (ComfyUI)'
+VIDEO, CAPTURE, LIVE, SERVER = 'Video', 'Live capture area', 'Live, webcam and overlay', 'HTTP server'
 CONFIG_SETTINGS = [
     _s('video_censor_fps', 'int', 15, "How many frames per second of a video go through the models; the rest is "
        "filled in. More is more accurate but slower. 0 = every frame.", advanced=False, group=VIDEO, minimum=0,
@@ -147,11 +146,6 @@ CONFIG_SETTINGS = [
        label='Video job grace (s)'),
     _s('server_max_video_download_mb', 'float', 500, "The largest video the server downloads, in MB.",
        group=SERVER, minimum=0, maximum=1000000, label='Max video download (MB)'),
-    _s('comfy_host', 'str', 'localhost', "Host of the ComfyUI server.", group=COMFY, label='Host'),
-    _s('comfy_port', 'int', 8188, "Port of the ComfyUI server.", group=COMFY, minimum=1, maximum=65535,
-       label='Port'),
-    _s('comfy_workflow', 'file', './data/workflow.json', "The ComfyUI workflow (JSON).", group=COMFY,
-       label='Workflow'),
 ]
 
 

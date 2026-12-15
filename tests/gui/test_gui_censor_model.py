@@ -212,3 +212,15 @@ def test_clip_to_and_mask_that_cannot_work_are_left_out():
     assert overrides['BODY']['shape'] == 'mask'
     # without knowing the segmentation labels, nothing is changed
     assert config.to_censor_config()['feature_overrides']['face']['clip_to'] == ['BODY', 'typo', 'face']
+
+
+def test_the_old_builtin_ai_remove_becomes_the_custom_style():
+    key = custom_style_key('ai_remove')
+    config = GuiCensorConfig.from_dict({
+        'features': {'face': {'enabled': True, 'style': 'ai_remove', 'style_settings': {'ai_remove': {}}}},
+        'globals': {'inverse_style': 'ai_remove'},
+        'style_backgrounds': {'ai_remove': {'file': 'x.png'}},
+    })
+    assert config.features['face'].style == key and key in config.features['face'].style_settings
+    assert 'ai_remove' not in config.features['face'].style_settings
+    assert config.globals.inverse_style == key

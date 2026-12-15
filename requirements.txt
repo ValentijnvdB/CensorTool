@@ -6,6 +6,7 @@ numpy
 onnxruntime
 opencv_python
 pyautogui
+python-dotenv
 PyYAML
 Requests
 Shapely

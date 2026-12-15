@@ -73,11 +73,11 @@ feature_overrides:
 | `enable_overlays`           | `true`             | Master switch for [overlays](#overlays). |
 | `enable_watermark`          | `false`            | Add a small "Censored using CensorTool" watermark. |
 | `stickers_dir`              | `./data/stickers`  | Folder with the sticker images. Must be `data/stickers` or one of its subfolders; a relative path is relative to the working directory. |
-| `custom_styles_dir`         | `./data/custom_censor_style` | Folder with [custom censor styles](#custom-censor-styles); a relative path is relative to the working directory. Only from the profile's `censor_config.yml`: the server replaces a value sent by a client. |
+| `custom_styles_dir`         | `./data/custom_censor_style` | Folder with [custom censor styles](#custom-censor-styles); a relative path is relative to the instance folder. Without it, `CENSORTOOL_CUSTOM_STYLES_DIR` (environment or `.env`) is used if set. Only from the profile's `censor_config.yml`: the server replaces a value sent by a client. |
 
 ## Overlapping areas
 
-Areas are drawn one at a time, from the lowest style priority to the highest (`ai_remove` 0, `blur` 5, `pixel` 10,
+Areas are drawn one at a time, from the lowest style priority to the highest (`blur` 5, `pixel` 10,
 custom styles 15 unless they set their own, `bar` 20, `debug` 100); areas with the same priority are drawn in the
 order they were found. Each area is censored on the image as it is at that moment, so where two areas overlap, the
 second one would censor the overlap a second time: more blur, or a custom style drawn over its own result with
@@ -128,16 +128,18 @@ censor_style:
 | `bar`       | `color: [R, G, B]`          | A solid color. |
 | `blur`      | `strength: <int>` (31)      | Blurs the area; higher is stronger. |
 | `pixel`     | `factor: <int>` (20)        | Pixelates the area. `20` turns a 200x400 region into 10x20 blocks. |
-| `ai_remove` | -                           | Inpaints the area with a ComfyUI workflow (e.g. to add clothing). Needs a running ComfyUI server and workflow, set in [config.yml](config.md#ai_remove-comfyui). Slow. |
 | `debug`     | `color: [R, G, B]`          | Draws the outline, label and score instead of censoring. For tuning configs. |
 | `custom`    | `name: <folder>`, any others | Your own code: `style.py` (python backend) and/or `style.cpp` (cpp backend). Also written as `type: "custom, <folder>"`. See [Custom censor styles](#custom-censor-styles). |
 
-Overlapping areas are drawn in the order `ai_remove`, `blur`, `pixel`, `bar`, so bars always end up on top. A
+Overlapping areas are drawn in the order `blur`, `pixel`, `bar`, so bars always end up on top. A
 custom style is drawn at its `PRIORITY` (default 15: after `pixel`, before `bar`).
+
+Inpainting the area with ComfyUI (e.g. to add clothing), formerly the built-in `ai_remove` style, is now the
+example custom style [ai_remove](examples/custom_censor_style/ai_remove/).
 
 ### Custom censor styles
 
-Put a folder in `data/custom_censor_style/` (or the folder set in `custom_styles_dir`) and use the folder name in a
+Put a folder in `data/custom_censor_style/` (or the folder set in `custom_styles_dir` or `CENSORTOOL_CUSTOM_STYLES_DIR`) and use the folder name in a
 censor config. The folder holds a `style.py` for the python backend, a `style.cpp` for the cpp backend, or both
 (the same style written twice, so a config works with either backend). `python main.py get censor_styles -p <profile>` lists the styles the profile can use,
 custom ones as `custom, <name>`. Every other key is handed to the style as its options:
@@ -158,10 +160,11 @@ censor_style:
 
 | Name                                  | Required | Description |
 |---------------------------------------|----------|-------------|
-| `censor(region, mask, options, context)` | yes   | `region`: a copy of the image inside the area's bounding rectangle (H x W x 3, `uint8`, BGR). `mask`: H x W `uint8`, 255 inside the area's outline. `options`: a dict of the other keys. `context`: `image` (the whole image, read-only), `rect` (`x, y, w, h` of the region), `polygon`, `label` and `score`. Return the censored region (same shape), or `None` after changing `region` in place. Only the pixels inside the mask end up in the image. |
+| `censor(region, mask, options, context)` | yes   | `region`: a copy of the image inside the area's bounding rectangle, grown by `margin()` (H x W x 3, `uint8`, BGR). `mask`: H x W `uint8`, 255 inside the area's outline. `options`: a dict of the other keys. `context`: `image` (the whole image, read-only), `rect` (`x, y, w, h` of the region), `polygon`, `label` and `score`. Return the censored region (same shape), or `None` after changing `region` in place. Only the pixels inside the mask end up in the image, unless `censor()` returns `(region, mask)`: then also the pixels where that H x W mask is non-zero (always together with the area's outline, so a style can censor more but never less). |
+| `margin(options, rect)`               | no       | Extra pixels around the area's bounding rectangle `rect` (`x, y, w, h`) that `censor()` gets in its `region`, so it can draw past the outline (with a returned mask): a whole number for every side, or `(left, top, right, bottom)`. The grown region is clipped to the image, and `context.rect` is the grown region. |
 | `validate(options)`                   | no       | Called when the config is loaded; raise (e.g. `ValueError`) to reject the options. |
 | `inverse(image, options)`             | no       | Censors a copy of the whole image, so the style can be the `inverse_censor_style`. Return it or change it in place. |
-| `PRIORITY`                            | no       | Draw order, lower first (`ai_remove` 0, `blur` 5, `pixel` 10, `bar` 20, `debug` 100). Default 15. |
+| `PRIORITY`                            | no       | Draw order, lower first (`blur` 5, `pixel` 10, `bar` 20, `debug` 100). Default 15. |
 
 `style.py` is reloaded when it changes. Helper modules it imports from its folder are not.
 
@@ -173,7 +176,9 @@ The interface is plain C, in `censor_style_plugin.h` (shipped with censor_core, 
 
 | Function | Required | Description |
 |----------|----------|-------------|
-| `int cs_censor(cs_image* region, const cs_mask* mask, const cs_options* options, const cs_context* context, char* error, int error_size)` | yes | Censor `region` in place: a copy of the area's bounding rectangle (BGR, rows `stride` bytes apart). Only the pixels inside `mask` end up in the image. `context` has the whole image (read-only), the rectangle, polygon, label and score. |
+| `int cs_censor(cs_image* region, const cs_mask* mask, const cs_options* options, const cs_context* context, char* error, int error_size)` | yes (or `cs_censor_ex`) | Censor `region` in place: a copy of the area's bounding rectangle (BGR, rows `stride` bytes apart). Only the pixels inside `mask` end up in the image. `context` has the whole image (read-only), the rectangle, polygon, label and score. |
+| `int cs_censor_ex(cs_image* region, const cs_mask* mask, cs_mask_out* out_mask, const cs_options* options, const cs_context* context, char* error, int error_size)` | no | Used instead of `cs_censor` when defined (censor_core 2.6 or newer): the same, plus `out_mask` (the size of `region`, all 0) to mark more pixels to copy back, like a mask returned by `censor()` above. The outline is always copied back too. |
+| `int cs_margin(const cs_options* options, int x, int y, int width, int height, int margin[4], char* error, int error_size)` | no | As `margin()` above (censor_core 2.6 or newer): set `margin[0..3]` (left, top, right, bottom) for the area's bounding rectangle `x, y, width, height`. |
 | `int cs_validate(const cs_options* options, char* error, int error_size)` | no | Called when the config is loaded; return non-zero to reject the options. |
 | `int cs_inverse(cs_image* image, const cs_options* options, char* error, int error_size)` | no | Censor a copy of the whole image, so the style can be the `inverse_censor_style`. |
 | `int cs_priority(void)` | no | Draw order, as `PRIORITY` above. Default 15. |
@@ -181,7 +186,8 @@ The interface is plain C, in `censor_style_plugin.h` (shipped with censor_core, 
 Declare them `extern "C"` and return 0 on success. On failure, write a message with
 `cs_set_error(error, error_size, "...")` and return non-zero. Read options with `cs_option_int`,
 `cs_option_double`, `cs_option_bool` or `cs_option` (the value as text); `options->keys` lists every key, for
-example to reject unknown ones.
+example to reject unknown ones. CensorTool defines `CS_STYLE_DIR` as the style's folder (a string literal), so
+the plugin can read files next to `style.cpp` at run time.
 
 - The build is cached in `cache/custom_styles/`. It is rebuilt when `style.cpp`, a header or source file in its
   folder, `build.yml`, the compiler or censor_core's plugin header changes. Compile errors are shown as a config
@@ -201,7 +207,12 @@ example to reject unknown ones.
 
 #### For both
 
-An example of both files to copy is in [examples/custom_censor_style/frosted_glass](examples/custom_censor_style/frosted_glass/).
+Examples to copy, each with both files:
+
+- [frosted_glass](examples/custom_censor_style/frosted_glass/): a simple style with options and `inverse`.
+- [ai_remove](examples/custom_censor_style/ai_remove/): inpaints the area with a ComfyUI workflow (e.g. to add
+  clothing). Its ComfyUI host and workflow are in a `settings.yml` in its folder, so HTTP clients can't change
+  them. See its [README](examples/custom_censor_style/ai_remove/README.md).
 
 - A missing style, a broken style or options that the style rejects make the config invalid. Unlike an unknown
   built-in type, a custom style never falls back to `blur`. If censoring fails, the image or video fails, so

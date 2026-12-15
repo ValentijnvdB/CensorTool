@@ -85,7 +85,7 @@ class Skip(CheckOutcome):
 
 
 class NotNeeded(Skip):
-    """The profile or the arguments don't use what the check is about (e.g. no ai_remove style)."""
+    """The profile or the arguments don't use what the check is about (e.g. no stickers)."""
 
 
 @dataclass
@@ -545,32 +545,6 @@ def check_gpu(ctx: Context) -> str:
     return "no GPU in pipeline.yml, but CUDA works: set 'device: cuda' in pipeline.yml to use it"
 
 
-def check_comfy(ctx: Context) -> str:
-    from app.config import _censor_styles
-    styles = [s for s in _censor_styles(ctx.censor_config) if s.get('type') == 'ai_remove']
-    if not styles:
-        raise NotNeeded("the censor config does not use ai_remove")
-    import requests
-    problems, seen = [], set()
-    for style in styles:
-        host, port, workflow = str(style['comfy_host']), style['comfy_port'], Path(str(style['comfy_workflow']))
-        if not workflow.is_file():
-            problems.append(f"workflow {workflow} not found")
-        if (host, port) in seen:
-            continue
-        seen.add((host, port))
-        base = host if '://' in host else f"http://{host}"
-        url = f"{base.rstrip('/')}:{port}/system_stats"
-        try:
-            requests.get(url, timeout=5).raise_for_status()
-        except Exception as e:
-            problems.append(f"ComfyUI at {base}:{port} does not answer ({type(e).__name__})")
-    if problems:
-        raise Fail('; '.join(problems), "Start ComfyUI and check comfy_host, comfy_port and comfy_workflow in "
-                                        "config.yml; without it ai_remove can't censor.")
-    return f"ComfyUI answers at {', '.join(f'{h}:{p}' for h, p in seen)}"
-
-
 def check_stickers(ctx: Context) -> str:
     parsed = ctx.parsed_censor_config
     overlays = {label: box.overlay for label, box in parsed.features_to_censor.items() if box.overlay is not None}
@@ -1008,7 +982,6 @@ CHECKS: list[Check] = [
     Check('censor_labels', 'Censor config labels', check_censor_labels, requires=('pipeline', 'censor_config')),
     Check('censor', 'Censoring', check_censor, requires=('pipeline', 'censor_config')),
     Check('stickers', 'Stickers', check_stickers, requires=('censor_config',)),
-    Check('comfy', 'ComfyUI (ai_remove)', check_comfy, requires=('censor_config',), timeout=30),
     Check('gpu', 'GPU (CUDA)', check_gpu, requires=('pipeline_config',), optional=True, timeout=120),
     # file
     Check('image_files', 'Image files', check_image_files, mode='file', requires=('censor',)),
@@ -1038,13 +1011,13 @@ CHECKS: list[Check] = [
 
 # what each mode needs; optional extras are reported but do not make a mode fail
 MODE_CHECKS: dict[str, tuple[str, ...]] = {
-    'File: images': CORE + ('censor_labels', 'stickers', 'comfy', 'writable', 'image_files'),
-    'File: videos': CORE + ('censor_labels', 'stickers', 'comfy', 'writable', 'ffmpeg', 'video_file'),
-    'File: GIFs': CORE + ('censor_labels', 'stickers', 'comfy', 'writable', 'ffmpeg', 'gif_file'),
+    'File: images': CORE + ('censor_labels', 'stickers', 'writable', 'image_files'),
+    'File: videos': CORE + ('censor_labels', 'stickers', 'writable', 'ffmpeg', 'video_file'),
+    'File: GIFs': CORE + ('censor_labels', 'stickers', 'writable', 'ffmpeg', 'gif_file'),
     'Live (screen)': CORE + ('censor_labels', 'stickers', 'screen_capture', 'live_window'),
     'Webcam': CORE + ('censor_labels', 'stickers', 'webcam', 'webcam_window'),
     'Overlay': CORE + ('censor_labels', 'stickers', 'overlay_session', 'overlay_capture'),
-    'HTTP server': CORE + ('censor_labels', 'stickers', 'comfy', 'writable', 'http_packages', 'http_port',
+    'HTTP server': CORE + ('censor_labels', 'stickers', 'writable', 'http_packages', 'http_port',
                            'https_cert', 'http_server'),
 }
 MODE_OF_VERDICT = {'File: images': 'file', 'File: videos': 'file', 'File: GIFs': 'file', 'Live (screen)': 'live',

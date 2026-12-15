@@ -9,7 +9,6 @@ def test_builtin_style_options_come_from_the_schema():
     assert defaults(builtin_style_options('pixel')) == {'factor': 20}
     [color] = builtin_style_options('bar')
     assert color.kind == 'color' and color.default == [0, 0, 0]
-    assert builtin_style_options('ai_remove') == []
     with pytest.raises(KeyError):
         builtin_style_options('custom')
 

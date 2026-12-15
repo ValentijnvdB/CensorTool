@@ -23,7 +23,7 @@ from core.config_utils import collect_warnings, did_you_mean
 
 from loguru import logger
 
-from app.config import (COMFY_KEYS, CensorConfigError, CustomStyleBuildError, censor_config_file_hash,
+from app.config import (CensorConfigError, CustomStyleBuildError, censor_config_file_hash,
                         censor_config_pipeline_errors, pipeline_errors as config_pipeline_errors,
                         check_client_censor_config, current_profile, make_image_pipeline, read_censor_config_from_file,
                         read_censor_config_from_file_w_hash, refresh_custom_styles, resolve_stickers_dir,
@@ -147,7 +147,7 @@ def get_health() -> dict:
 def get_default_censor_config() -> dict:
     """
     The censor config used when a request does not provide one, as read from the profile's censor_config.yml
-    (not parsed), without the ComfyUI settings.
+    (not parsed), without the plugin paths of custom styles.
     """
     if _default_censor_config is None:
         raise RuntimeError("The pipeline has not been started.")
@@ -157,8 +157,7 @@ def get_default_censor_config() -> dict:
 
     def strip(style):
         if isinstance(style, dict):
-            for key in (*COMFY_KEYS, 'plugin_path'):  # server settings (host, local paths), not handed out
-                style.pop(key, None)
+            style.pop('plugin_path', None)  # a local path on the server, not handed out
 
     # an absolute path after restrict_sticker_paths; show it relative to the working dir, as it is written in a config
     for key in ('stickers_dir', 'custom_styles_dir'):

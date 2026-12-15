@@ -100,7 +100,7 @@ def swatch(style: str, settings: Optional[dict[str, Any]] = None, *, dimmed: boo
         if style == 'debug':
             painter.setPen(QPen(QColor('#7ddc8a'), 1.4))
             painter.drawRect(QRectF(6, 4, width - 12, height - 8))
-        else:  # AI remove, or a custom style: a mark (its first letter)
+        else:  # a custom style without an icon: a mark (its first letter)
             name = custom_style_name(style)
             mark = '✦' if name is None else (name[:1].upper() or '?')
             painter.setPen(QColor('#c9d2e6'))

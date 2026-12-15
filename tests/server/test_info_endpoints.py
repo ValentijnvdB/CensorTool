@@ -229,8 +229,8 @@ class TestSchema:
         from server.censor_config_schema import CENSOR_STYLES
 
         for kind, schema in CENSOR_STYLES.items():
-            if kind in ("ai_remove", "custom"):
-                continue  # ai_remove: its ComfyUI settings come from the server; custom: tests/core/test_custom_styles.py
+            if kind == "custom":
+                continue  # tests/test_custom_styles.py
             style = {"type": kind, **{k: v["default"] for k, v in schema["properties"].items() if k != "type"}}
             parsed = _parse_censor_style(style, "test")
             assert kind == "blur" or not isinstance(parsed, CsBlur), f"{kind} fell back to blur"

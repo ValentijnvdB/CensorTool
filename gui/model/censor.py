@@ -47,6 +47,31 @@ def custom_style_name(style: str) -> Optional[str]:
     return style[len(CUSTOM_PREFIX):] if style.startswith(CUSTOM_PREFIX) else None
 
 
+# built-in styles that became custom styles: their saved settings move to the custom style of that name
+BECAME_CUSTOM = ('ai_remove',)
+
+
+def _moved_styles(data: dict) -> dict:
+    """A saved config with the styles of BECAME_CUSTOM renamed to their custom style keys."""
+    def renamed(style: Any) -> Any:
+        return custom_style_key(style) if style in BECAME_CUSTOM else style
+
+    def keys_renamed(values: Any) -> Any:
+        return {renamed(k): v for k, v in values.items()} if isinstance(values, dict) else values
+
+    data = copy.deepcopy(data)
+    for feature in (data.get('features') or {}).values() if isinstance(data.get('features'), dict) else ():
+        if isinstance(feature, dict):
+            feature['style'] = renamed(feature.get('style'))
+            feature['style_settings'] = keys_renamed(feature.get('style_settings'))
+    g = data.get('globals')
+    if isinstance(g, dict):
+        g['inverse_style'] = renamed(g.get('inverse_style'))
+        g['inverse_style_settings'] = keys_renamed(g.get('inverse_style_settings'))
+    data['style_backgrounds'] = keys_renamed(data.get('style_backgrounds'))
+    return {k: v for k, v in data.items() if v is not None}
+
+
 def is_known_style_key(style: Any) -> bool:
     return isinstance(style, str) and (style in BUILTIN_STYLES or bool(custom_style_name(style)))
 
@@ -327,6 +352,7 @@ class GuiCensorConfig:
     def from_dict(cls, data: dict) -> 'GuiCensorConfig':
         """Read a saved config. Missing or invalid values get their defaults (with a warning)."""
         config = cls()
+        data = _moved_styles(data)
         features = data.get('features') or {}
         if not isinstance(features, dict):
             logger.warning("gui_censor.yml: 'features' is not a mapping, ignored.")

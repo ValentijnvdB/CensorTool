@@ -28,7 +28,7 @@ DEFAULT_PIXEL_FACTOR = 20
 DEFAULT_AREA_SAFETY = 0.1    # width_area_safety and height_area_safety
 DEFAULT_CUSTOM_STYLES_DIR = './data/custom_censor_style'
 
-BUILTIN_CENSOR_STYLES = ('ai_remove', 'bar', 'blur', 'debug', 'pixel')  # the same in both backends
+BUILTIN_CENSOR_STYLES = ('bar', 'blur', 'debug', 'pixel')  # the same in both backends
 DEFAULT_MERGE_OVERLAPPING_AREAS = True
 
 
@@ -54,13 +54,6 @@ class CsDebug:
 
 
 @dataclass(frozen=True)
-class CsAIRemove:
-    comfy_host: str
-    comfy_port: int
-    comfy_workflow: str
-
-
-@dataclass(frozen=True)
 class CsCustom:
     """A user-supplied style: <styles_dir>/<name>/style.py (see core/custom_styles.py)."""
     name: str
@@ -69,7 +62,7 @@ class CsCustom:
     priority: int = custom_styles.DEFAULT_PRIORITY
 
 
-CensorStyle = Union[CsBlur, CsPixel, CsBar, CsAIRemove, CsDebug, CsCustom]
+CensorStyle = Union[CsBlur, CsPixel, CsBar, CsDebug, CsCustom]
 InverseCensorStyle = Union[CsBlur, CsPixel, CsBar, CsCustom]
 
 
@@ -218,7 +211,6 @@ def _parse_censor_style(d: Any, where: str, styles_dir: Path = Path(DEFAULT_CUST
         'pixel': ['type', 'factor'],
         'bar': ['type', 'color'],
         'debug': ['type', 'color'],
-        'ai_remove': ['type', 'comfy_host', 'comfy_port', 'comfy_workflow'],
     }  # custom: any keys, they are the style's options
     if kind in known:
         warn_unknown_keys(d, known[kind], here)
@@ -229,16 +221,17 @@ def _parse_censor_style(d: Any, where: str, styles_dir: Path = Path(DEFAULT_CUST
         return CsPixel(int(d.get('factor', DEFAULT_PIXEL_FACTOR)))
     if kind == 'bar':
         return CsBar(_parse_color(d.get('color', [])))
-    if kind == 'ai_remove':
-        if not all(k in d for k in ('comfy_host', 'comfy_port', 'comfy_workflow')):
-            raise RuntimeError("censor_style 'ai_remove' requires 'comfy_host', 'comfy_port' and 'comfy_workflow'.")
-        return CsAIRemove(str(d['comfy_host']), int(d.get('comfy_port', 8188)), str(d['comfy_workflow']))
     if kind == 'debug':
         return CsDebug(_parse_color(d.get('color', [])))
     if custom_styles.is_custom_type(kind):
         return _parse_custom_style(d, here, styles_dir, inverse)
 
-    log_warning(f"Unknown censor_style type '{kind}', defaulting to blur({DEFAULT_BLUR_STRENGTH}).")
+    if kind == 'ai_remove':
+        log_warning(f"censor_style 'ai_remove' is no longer built in: copy the custom style in "
+                    f"docs/examples/custom_censor_style/ai_remove and use {{type: custom, name: ai_remove}}. "
+                    f"Defaulting to blur({DEFAULT_BLUR_STRENGTH}).")
+    else:
+        log_warning(f"Unknown censor_style type '{kind}', defaulting to blur({DEFAULT_BLUR_STRENGTH}).")
     return CsBlur(DEFAULT_BLUR_STRENGTH)
 
 
@@ -246,7 +239,7 @@ def censor_style_name(style: CensorStyle) -> str:
     """The name of a style as merge_overlapping_areas and get censor_styles write it: 'blur', 'custom, <name>'."""
     if isinstance(style, CsCustom):
         return f"custom, {style.name}"
-    return {CsBlur: 'blur', CsPixel: 'pixel', CsBar: 'bar', CsAIRemove: 'ai_remove', CsDebug: 'debug'}[type(style)]
+    return {CsBlur: 'blur', CsPixel: 'pixel', CsBar: 'bar', CsDebug: 'debug'}[type(style)]
 
 
 def _parse_merge_overlapping_areas(d: Any, styles_dir: Path) -> dict[str, bool]:
@@ -479,8 +472,6 @@ def load_censor_config(path: str | Path) -> dict[str, Any]:
 
 def censor_style_priority(style: CensorStyle) -> int:
     """Lower = drawn first."""
-    if isinstance(style, CsAIRemove):
-        return 0
     if isinstance(style, CsBlur):
         return 5
     if isinstance(style, CsPixel):

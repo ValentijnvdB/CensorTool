@@ -184,9 +184,6 @@ live_cap_height: 1080
 live_cap_width: 1920
 live_show_fps: false
 live_cursor_color: [168, 93, 253]
-comfy_host: localhost
-comfy_port: 8188
-comfy_workflow: ./data/workflow.json
 """
 
 
