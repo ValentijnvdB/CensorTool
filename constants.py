@@ -1,6 +1,8 @@
 import os
 from pathlib import Path
 
+from dotenv import load_dotenv
+
 global_min_prob = 0.30
 picture_saved_box_version = 2
 
@@ -15,13 +17,19 @@ install_dir = Path(__file__).parent.absolute().resolve()
 # The instance: all user data and user-editable files (data, configs, models, cache, certs) are relative to the
 # working directory, so running from another directory gives a separate instance with the same install.
 # CENSORTOOL_HOME overrides it, so the same instance is used wherever the program is run from.
+# A .env in the working directory, then one in the instance folder, can set these variables; a variable that is
+# already set in the environment is not overridden.
+load_dotenv(Path.cwd() / '.env')
 instance_dir = Path(os.environ.get('CENSORTOOL_HOME') or Path.cwd()).expanduser().absolute().resolve()
+load_dotenv(instance_dir / '.env')
 
 data_root = instance_dir / 'data'
 uncensored_path = data_root / 'uncensored'
 censored_path = data_root / 'censored'
 stickers_root_path = data_root / 'stickers'
-custom_styles_root_path = data_root / 'custom_censor_style'  # default custom_styles_dir
+# Default custom_styles_dir: CENSORTOOL_CUSTOM_STYLES_DIR (relative to the instance folder) or data/custom_censor_style.
+custom_styles_root_path = (instance_dir / Path(os.environ['CENSORTOOL_CUSTOM_STYLES_DIR']).expanduser()
+                           if os.environ.get('CENSORTOOL_CUSTOM_STYLES_DIR') else data_root / 'custom_censor_style')
 debug_path = data_root / 'debug'
 assets_path = install_dir / 'data' / 'assets'  # ships with the program
 temp_path = data_root / 'temp'

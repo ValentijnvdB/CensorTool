@@ -73,7 +73,7 @@ feature_overrides:
 | `enable_overlays`           | `true`             | Master switch for [overlays](#overlays). |
 | `enable_watermark`          | `false`            | Add a small "Censored using CensorTool" watermark. |
 | `stickers_dir`              | `./data/stickers`  | Folder with the sticker images. Must be `data/stickers` or one of its subfolders; a relative path is relative to the working directory. |
-| `custom_styles_dir`         | `./data/custom_censor_style` | Folder with [custom censor styles](#custom-censor-styles); a relative path is relative to the working directory. Only from the profile's `censor_config.yml`: the server replaces a value sent by a client. |
+| `custom_styles_dir`         | `./data/custom_censor_style` | Folder with [custom censor styles](#custom-censor-styles); a relative path is relative to the instance folder. Without it, `CENSORTOOL_CUSTOM_STYLES_DIR` (environment or `.env`) is used if set. Only from the profile's `censor_config.yml`: the server replaces a value sent by a client. |
 
 ## Overlapping areas
 
@@ -139,7 +139,7 @@ example custom style [ai_remove](examples/custom_censor_style/ai_remove/).
 
 ### Custom censor styles
 
-Put a folder in `data/custom_censor_style/` (or the folder set in `custom_styles_dir`) and use the folder name in a
+Put a folder in `data/custom_censor_style/` (or the folder set in `custom_styles_dir` or `CENSORTOOL_CUSTOM_STYLES_DIR`) and use the folder name in a
 censor config. The folder holds a `style.py` for the python backend, a `style.cpp` for the cpp backend, or both
 (the same style written twice, so a config works with either backend). `python main.py get censor_styles -p <profile>` lists the styles the profile can use,
 custom ones as `custom, <name>`. Every other key is handed to the style as its options:

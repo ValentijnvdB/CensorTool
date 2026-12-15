@@ -261,8 +261,8 @@ _profile_custom_styles_dir: Path | None = None
 
 
 def resolve_custom_styles_dir(custom_styles_dir: Any = None) -> Path:
-    """The absolute path of a custom_styles_dir: relative to the working directory, data/custom_censor_style when
-    None."""
+    """The absolute path of a custom_styles_dir: relative to the instance folder; when None, the folder set in
+    CENSORTOOL_CUSTOM_STYLES_DIR, else data/custom_censor_style."""
     if not custom_styles_dir:
         return constants.custom_styles_root_path.resolve()
     return (constants.instance_dir / str(custom_styles_dir)).resolve()
