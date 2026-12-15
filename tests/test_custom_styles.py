@@ -172,6 +172,78 @@ def test_misbehaving_censor_fails_the_job(styles_dir, body, message):
                            parsed)
 
 
+SPILL = '''
+import numpy as np
+seen = []
+
+def margin(options, rect):
+    seen.append(rect)
+    return options.get('margin', 2)
+
+def censor(region, mask, options, context):
+    seen.append((region.shape[:2], context.rect, int(mask.sum() // 255)))
+    region[:] = 9
+    kind = options.get('mask')
+    if kind == 'all':
+        return region, np.ones(mask.shape, np.uint8)
+    if kind == 'none':
+        return region, np.zeros(mask.shape, bool)
+    return region
+'''
+
+
+def spill_image(styles_dir, **options):
+    write_style(styles_dir, 'spill', SPILL)
+    parsed = censor_config_from_dict(config(styles_dir, {'type': 'custom', 'name': 'spill', **options}))
+    image = np.zeros((10, 10, 3), np.uint8)
+    apply_censor_boxes(image, [square_box(parsed.features_to_censor['face'].style)], parsed)
+    return image, custom_styles.load_style(styles_dir, 'spill').censor.__globals__['seen']
+
+
+def test_margin_grows_the_region_but_not_the_censored_pixels(styles_dir):
+    image, seen = spill_image(styles_dir)
+    assert seen == [(2, 2, 5, 5), ((9, 9), (0, 0, 9, 9), 25)]
+    assert (image[2:7, 2:7] == 9).all()
+    assert image[1, 1, 0] == 0 and image[7, 7, 0] == 0
+
+
+def test_returned_mask_adds_pixels_outside_the_outline(styles_dir):
+    image, _ = spill_image(styles_dir, mask='all')
+    assert (image[0:9, 0:9] == 9).all()
+    assert image[9, 9, 0] == 0 and image[9, 0, 0] == 0
+
+
+def test_returned_mask_never_leaves_the_outline_uncensored(styles_dir):
+    image, _ = spill_image(styles_dir, mask='none')
+    assert (image[2:7, 2:7] == 9).all()
+    assert image[1, 1, 0] == 0
+
+
+def test_margin_per_side_is_clipped_to_the_image(styles_dir):
+    image, seen = spill_image(styles_dir, margin=[0, 1, 30, 0], mask='all')
+    assert seen[1][1] == (2, 1, 8, 6)
+    assert (image[1:7, 2:10] == 9).all()
+    assert image[1, 1, 0] == 0 and image[7, 4, 0] == 0
+
+
+@pytest.mark.parametrize('margin', [-1, 1.5, [1, 2, 3], 'x', True])
+def test_bad_margin_fails_the_job(styles_dir, margin):
+    with pytest.raises(custom_styles.CustomStyleError, match='margin'):
+        spill_image(styles_dir, margin=margin)
+
+
+@pytest.mark.parametrize('body, message', [
+    ('return r, m[:1]', 'returned a mask of'),
+    ('return r, m, m', 'tuple of 3'),
+])
+def test_bad_returned_mask_fails_the_job(styles_dir, body, message):
+    write_style(styles_dir, 'bad', f'def censor(r, m, o, c):\n    {body}\n')
+    parsed = censor_config_from_dict(config(styles_dir, {'type': 'custom', 'name': 'bad'}))
+    with pytest.raises(custom_styles.CustomStyleError, match=message):
+        apply_censor_boxes(np.zeros((10, 10, 3), np.uint8), [square_box(parsed.features_to_censor['face'].style)],
+                           parsed)
+
+
 def test_custom_inverse_style(styles_dir):
     parsed = censor_config_from_dict(config(styles_dir, inverse={'type': 'custom', 'name': 'invert', 'value': 7}))
     image = np.full((10, 10, 3), 100, np.uint8)

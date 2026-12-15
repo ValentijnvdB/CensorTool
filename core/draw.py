@@ -81,21 +81,29 @@ def draw_debug(image: np.ndarray, box: Box) -> None:
 
 
 def custom_censor_area(image: np.ndarray, box: Box, style: CsCustom) -> None:
-    """Runs a custom style's censor() on the box's bounding rectangle; keeps only the pixels inside the polygon."""
+    """
+    Runs a custom style's censor() on the box's bounding rectangle, grown by the style's margin(); keeps the pixels
+    inside the polygon, plus those in the mask the style may return.
+    """
     points = box.polygon
     if len(points) < 3:
         return
-    rect = _clipped_rect(image, points)
-    if rect_empty(rect):
+    area = _clipped_rect(image, points)
+    if rect_empty(area):
         return
+    plugin = custom_styles.load_style(style.styles_dir, style.name)
+    left, top, right, bottom = custom_styles.call_margin(plugin, style.options, area)
+    rect = intersect_rects((area[0] - left, area[1] - top, area[2] + left + right, area[3] + top + bottom),
+                           (0, 0, image.shape[1], image.shape[0]))
     x, y, w, h = rect
     roi = image[y:y + h, x:x + w]
     mask = _mask(rect, points)
     view = image.view()
     view.flags.writeable = False
     context = custom_styles.StyleContext(view, rect, points.copy(), box.label, box.score)
-    plugin = custom_styles.load_style(style.styles_dir, style.name)
-    result = custom_styles.call_censor(plugin, roi.copy(), mask.copy(), style.options, context)
+    result, extra = custom_styles.call_censor(plugin, roi.copy(), mask.copy(), style.options, context)
+    if extra is not None:
+        mask[extra != 0] = 255  # never less than the outline
     _copy_masked(result, roi, mask)
 
 

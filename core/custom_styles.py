@@ -3,13 +3,19 @@ Custom censor styles: user-supplied Python code in <custom_styles_dir>/<name>/st
 
 A style.py defines:
 
-    censor(region, mask, options, context) -> ndarray | None      required
-        region   a copy of the image inside the area's bounding rectangle (H x W x 3, uint8, BGR)
+    censor(region, mask, options, context) -> ndarray | (ndarray, mask) | None      required
+        region   a copy of the image inside the area's bounding rectangle, grown by margin() (H x W x 3, uint8, BGR)
         mask     H x W uint8, 255 inside the area's outline, 0 outside
         options  dict: the censor_style keys other than type and name (and plugin_path, used by the cpp backend)
-        context  a StyleContext (the whole image, read-only, the rectangle, polygon, label and score)
+        context  a StyleContext (the whole image, read-only, the region's rectangle, polygon, label and score)
         Return the censored region (same shape), or None after changing region in place. Only the pixels inside
-        the mask are copied back into the image.
+        the mask are copied back into the image. Return (region, mask) to copy back other pixels too: those where
+        the returned H x W mask is non-zero, always together with the area's outline (a style can only censor
+        more, never less).
+
+    margin(options, rect) -> int | (left, top, right, bottom)        optional
+        Extra pixels around the area's bounding rectangle rect (x, y, w, h) that censor() gets in its region, so
+        it can draw past the outline (with a returned mask). The grown region is clipped to the image.
 
     validate(options) -> None                                      optional
         Called when a censor config is loaded. Raise (e.g. ValueError) to reject the options.
@@ -64,6 +70,7 @@ class LoadedStyle:
     validate: Optional[Callable[[dict], Any]]
     inverse: Optional[Callable[..., Any]]
     priority: int
+    margin: Optional[Callable[..., Any]] = None
 
 
 def check_name(name: Any) -> str:
@@ -150,11 +157,12 @@ def _import(path: Path, name: str) -> LoadedStyle:
                                f"function.")
     validate = getattr(module, 'validate', None)
     inverse = getattr(module, 'inverse', None)
+    margin = getattr(module, 'margin', None)
     priority = getattr(module, 'PRIORITY', DEFAULT_PRIORITY)
     if not isinstance(priority, int) or isinstance(priority, bool):
         raise CustomStyleError(f"custom style '{name}': PRIORITY must be an integer.")
     return LoadedStyle(name, path, module_name, censor, validate if callable(validate) else None,
-                       inverse if callable(inverse) else None, priority)
+                       inverse if callable(inverse) else None, priority, margin if callable(margin) else None)
 
 
 def load_style(styles_dir: Path, name: str) -> LoadedStyle:
@@ -204,12 +212,43 @@ def _as_result(result: Any, original: np.ndarray, name: str, what: str) -> np.nd
 
 
 def call_censor(style: LoadedStyle, region: np.ndarray, mask: np.ndarray, options: dict,
-                context: StyleContext) -> np.ndarray:
+                context: StyleContext) -> tuple[np.ndarray, Optional[np.ndarray]]:
+    """The censored region, and the mask the style returned (None if it returned none)."""
     try:
         result = style.censor(region, mask, dict(options), context)
     except Exception as e:
         raise CustomStyleError(f"custom style '{style.name}' failed: {type(e).__name__}: {e}") from e
-    return _as_result(result, region, style.name, 'censor')
+    if not isinstance(result, tuple):
+        return _as_result(result, region, style.name, 'censor'), None
+    if len(result) != 2:
+        raise CustomStyleError(f"custom style '{style.name}': censor() returned a tuple of {len(result)}, expected "
+                               f"(region, mask).")
+    out, out_mask = result
+    if not isinstance(out_mask, np.ndarray) or out_mask.shape != mask.shape:
+        got = getattr(out_mask, 'shape', type(out_mask).__name__)
+        raise CustomStyleError(f"custom style '{style.name}': censor() returned a mask of {got}, expected an array "
+                               f"of shape {mask.shape}.")
+    return _as_result(out, region, style.name, 'censor'), out_mask
+
+
+def call_margin(style: LoadedStyle, options: dict, rect: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
+    """The style's margin as (left, top, right, bottom); zeros when it has no margin()."""
+    if style.margin is None:
+        return 0, 0, 0, 0
+    try:
+        result = style.margin(dict(options), rect)
+    except Exception as e:
+        raise CustomStyleError(f"custom style '{style.name}' margin failed: {type(e).__name__}: {e}") from e
+    values = [result] * 4 if isinstance(result, (int, np.integer)) else result
+    try:
+        ok = len(values) == 4 and all(isinstance(v, (int, np.integer)) and not isinstance(v, bool) and v >= 0
+                                      for v in values)
+    except TypeError:
+        ok = False
+    if not ok:
+        raise CustomStyleError(f"custom style '{style.name}': margin() returned {result!r}, expected a whole number "
+                               f"of 0 or more, or (left, top, right, bottom).")
+    return tuple(int(v) for v in values)
 
 
 def call_inverse(style: LoadedStyle, image: np.ndarray, options: dict) -> np.ndarray:
