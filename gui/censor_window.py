@@ -733,9 +733,12 @@ class CensorConfigWindow(QWidget):
             session.labelsFailed.connect(self._labels_failed)
             self.selected = None
             self._cancel_copy()
+            if self._global_dialog is not None:
+                self._global_dialog.close()  # it edits the previous profile's config
+                self._global_dialog = None
             session.saved.connect(self._session_saved)
             if self.preview is not None and self.preview_button.isChecked():
-                self.preview.set_profile(session.profile, session.censor_config_path)
+                self.preview.set_profile(session.profile, session.censor_config_path, restart=True)
                 self.preview.activate()
                 if self.preview_window is not None:
                     self.preview_window.setWindowTitle(f"Preview: {session.profile}")

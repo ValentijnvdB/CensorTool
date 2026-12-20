@@ -146,7 +146,7 @@ def build_command(mode: str, profile: str, censor_config: Path, values: dict[str
     elif mode == 'overlay':
         cmd.append('--overlay-control')  # the GUI adds and removes windows (OverlayPanel)
         programs = [str(p).strip() for p in v['auto_programs'] if str(p).strip()]
-        if v['auto'] or programs:
+        if v['auto']:
             cmd += ['--auto', *programs]
         for window in windows:
             cmd += ['--window', str(int(window))]

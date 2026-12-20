@@ -92,9 +92,17 @@ class StyleCatalog:
             return note
         form = OptionForm(specs, settings)
         shown = {spec.key for spec in specs}
-        # (an auto option set back to auto is left out: so are the form's keys that values() does not give)
-        form.valuesChanged.connect(lambda _key: on_change(
-            {**{k: v for k, v in settings.items() if k not in shown}, **form.values()}))
+        edited: set[str] = set()
+
+        def changed(key: str) -> None:
+            # (an auto option set back to auto is left out: so are the form's keys that values() does not give)
+            edited.add(key)
+            new = {k: v for k, v in settings.items() if k not in shown}
+            new.update(form.values())
+            # options not edited keep their saved value exactly, not as the form shows it (rounded, clamped)
+            new.update({k: settings[k] for k in shown - edited if k in settings})
+            on_change(new)
+        form.valuesChanged.connect(changed)
         return form
 
 

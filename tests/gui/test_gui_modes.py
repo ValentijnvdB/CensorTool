@@ -36,7 +36,8 @@ def test_overlay_command():
     c = '--overlay-control'  # the GUI adds and removes the windows; before '--' and the program
     assert cmd('overlay') == [c]
     assert cmd('overlay', {'auto': True}) == [c, '--auto']
-    assert cmd('overlay', {'auto_programs': ['mpv', ' ']}) == [c, '--auto', 'mpv']
+    assert cmd('overlay', {'auto': True, 'auto_programs': ['mpv', ' ']}) == [c, '--auto', 'mpv']
+    assert cmd('overlay', {'auto_programs': ['mpv']}) == [c]  # Auto mode off: the programs are not used
     assert cmd('overlay', {'command': "celluloid 'my video.mp4'", 'curtain': True}) == \
         [c, '--curtain', '--', 'celluloid', 'my video.mp4']
     assert check_values('overlay', {'curtain': True})

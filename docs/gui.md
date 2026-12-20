@@ -21,8 +21,8 @@ or change the profile's `censor_config.yml`.
   - **Output** (at the bottom) shows what the mode prints, including errors.
   - One mode runs at a time.
   - **Overlay**'s **Windows to censor** chooses open windows to censor as soon as it starts (its `--window`). The
-    choice is not remembered. Windows closed before **Start** are left out, with a message saying so. It can't be combined with **Start
-    program**.
+    choice is not remembered. Windows closed before **Start** are left out, with a message saying so. It can't be
+    combined with **Start program**.
   - While **Overlay** runs, its page lists the censored windows instead of its settings (those are folded below the
     list and used at the next start). **Add window…** lets you click a window to censor, **Choose from list…** shows
     the open windows to pick from, **Stop** stops censoring a window, and the **⋯** menu has *Always censor
@@ -95,7 +95,8 @@ A bar between the feature tiles and the censor style tiles divides the height be
 more room. Until it is dragged, the style tiles get the height they need and the feature tiles the rest. In each
 part the tiles grow to fill it, spread over as many rows as gives the largest tiles without making them much taller
 than wide; a part that is too small scrolls on its own. The Border, Overlay and Inverse tiles stay on one row and are
-as tall as the style tiles, up to a maximum: any height beyond that goes to the style tiles. The sidebar's width and the bar's place are remembered.
+as tall as the style tiles, up to a maximum: any height beyond that goes to the style tiles. The sidebar's width and
+the bar's place are remembered.
 
 ### Preview
 
@@ -173,12 +174,14 @@ last change wins.
 | File | What |
 |------|------|
 | `configs/<profile>/config.yml`, `pipeline.yml` | Only when Save is pressed in Profile settings. |
-| `configs/_gui/gui.yml` | The GUI's own state: last mode and profile, mode settings, what Copy copies, Hide disabled and the sidebar. |
+| `configs/_gui/gui.yml` | The GUI's own state: last mode and profile, mode settings, what Copy copies, Hide disabled, the General settings, and the sidebar, split bar and preview layout. |
 | `configs/_gui/<profile>/gui_censor.yml` | The GUI's censor settings for the profile, including each style's remembered settings. |
 | `configs/_gui/<profile>/censor_config.yml` | A normal [censor config](censor_config.md), made from `gui_censor.yml`; the modes get it with `--censor-config`. |
 | `configs/_gui/<profile>/cache.yml` | The labels of the profile's models, until `pipeline.yml` changes. |
+| `configs/_gui/<profile>/backgrounds/` | The background pictures of the tiles; a picture is deleted when no tile uses it any more. |
 | `configs/_gui/<profile>/preview/` | Copies of the pictures in the preview, with `pictures.yml` (their order and names). |
 | `configs/_gui/<profile>/backup/` | The previous `config.yml` / `pipeline.yml`, from the last save in Profile settings. |
+| a custom style's `settings.yml` | Only when changed on the ⚙ › **Custom styles** tab. |
 
 Folders in `configs/` whose name starts with `_` are not profiles. The profile's own `censor_config.yml` is never
 changed by the GUI and is still used from the command line. To use the GUI's censor config there too:
@@ -189,3 +192,11 @@ python main.py live --profile nudity --censor-config "configs/_gui/nudity/censor
 
 A new GUI censor config starts with the labels in the profile's `features_to_censor` switched on, censored with a blur,
 and the defaults for everything else.
+
+## Known limitations
+
+- One mode runs at a time. To run another mode as well, start it from the command line (with `--ui` to change its
+  censor config).
+- The preview takes images only, no videos or GIFs.
+- Don't edit the same profile's censor config in the GUI and in a `--ui` window at the same time: the last change
+  wins.

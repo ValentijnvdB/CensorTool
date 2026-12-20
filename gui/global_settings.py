@@ -64,7 +64,7 @@ class GlobalSettingsDialog(QDialog):
         if state is not None:
             self.tabs.addTab(self._build_general_page(state), 'General')
         self._style_settings: dict[str, tuple[StyleSettingsFile, OptionForm, QLabel]] = {}
-        self._pending: set[str] = set()  # style settings files with unsaved edits
+        self._pending: dict[str, set[str]] = {}  # style settings file -> its keys with unsaved edits
         self._save_timer = QTimer(self)
         self._save_timer.setSingleShot(True)
         self._save_timer.setInterval(STYLE_SETTINGS_DELAY_MS)
@@ -233,25 +233,27 @@ class GlobalSettingsDialog(QDialog):
         folder = str(settings.folder)
         form = OptionForm(settings.specs, settings.values,
                           start_dirs={spec.key: folder for spec in settings.specs if spec.kind == 'file'})
-        form.valuesChanged.connect(lambda _key, name=settings.name: self._style_setting_changed(name))
+        form.valuesChanged.connect(lambda key, name=settings.name: self._style_setting_changed(name, key))
         layout.addWidget(form)
         layout.addWidget(error)
         self._style_settings[settings.name] = (settings, form, error)
         return box
 
-    def _style_setting_changed(self, name: str) -> None:
-        self._pending.add(name)
+    def _style_setting_changed(self, name: str, key: str) -> None:
+        self._pending.setdefault(name, set()).add(key)
         self._save_timer.start()
 
     def save_style_settings(self) -> None:
         """Write the style settings files with unsaved edits."""
         self._save_timer.stop()
-        for name in sorted(self._pending):
+        for name, keys in sorted(self._pending.items()):
             if name not in self._style_settings:
                 continue
             settings, form, error = self._style_settings[name]
+            values = form.values()
             try:
-                save_style_settings(settings, form.values())
+                # only the edited keys: the others are written as they are, not as the form shows them
+                save_style_settings(settings, {key: values[key] for key in keys if key in values})
                 error.hide()
             except Exception as e:  # noqa: BLE001 - OSError or a YAML error: show it, keep the edits
                 error.setText(f"Could not save {settings.path}: {e}")

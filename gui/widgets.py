@@ -16,6 +16,18 @@ from gui import theme
 from gui.model.options import OptionSpec, auto_text
 
 INT_LIMIT = 2_147_483_647
+MAX_DECIMALS = 10
+
+
+def fit_decimals(spin_box: QDoubleSpinBox, value: float) -> None:
+    """Show at least as many decimals as value has (3 or more), so setting it does not round it."""
+    from decimal import Decimal, InvalidOperation
+    try:
+        exponent = Decimal(repr(float(value))).as_tuple().exponent
+    except (InvalidOperation, ValueError, TypeError):
+        return
+    if isinstance(exponent, int) and -exponent > spin_box.decimals():
+        spin_box.setDecimals(min(MAX_DECIMALS, -exponent))
 AUTO = object()  # the value of an auto option that is not set (OptionForm leaves it out of values())
 
 
@@ -544,7 +556,8 @@ class OptionForm(QWidget):
             w.setRange(float(spec.minimum) if spec.minimum is not None else -1e9,
                        float(spec.maximum) if spec.maximum is not None else 1e9)
             w.valueChanged.connect(self._changed(key))
-            self._getters[key], self._setters[key] = w.value, lambda v, w=w: w.setValue(float(v))
+            self._getters[key] = w.value
+            self._setters[key] = lambda v, w=w: (fit_decimals(w, float(v)), w.setValue(float(v)))
             return w
         if kind == 'multichoice':
             w = MultiChoiceButton(list(spec.choices), self.choice_texts.get(key), title=spec.description,
@@ -656,6 +669,8 @@ class OptionForm(QWidget):
         self._getters[key] = lambda: AUTO if w.is_auto() else number(w.value())
 
         def set_value(v):
+            if v is not AUTO and number is float:
+                fit_decimals(w, float(v))
             w.setValue(w.sentinel if v is AUTO else number(v))
             reset.setVisible(not w.is_auto())
         self._setters[key] = set_value
@@ -683,7 +698,13 @@ class OptionForm(QWidget):
                 for child in [widget, *widget.findChildren(QWidget)]:
                     child.blockSignals(True)
                 try:
-                    self._setters[spec.key](value)
+                    try:
+                        self._setters[spec.key](value)
+                    except (TypeError, ValueError, AttributeError):  # a saved value of the wrong type: the default
+                        try:
+                            self._setters[spec.key](AUTO if spec.auto else copy.deepcopy(spec.default))
+                        except (TypeError, ValueError, AttributeError):
+                            pass  # no usable default either: the widget keeps its own
                 finally:
                     for child in [widget, *widget.findChildren(QWidget)]:
                         child.blockSignals(False)

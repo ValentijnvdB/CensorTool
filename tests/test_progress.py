@@ -1,4 +1,8 @@
 import json
+import sys
+from pathlib import Path
+
+import pytest
 
 from app.progress import PREFIX, Progress, parse_line
 
@@ -41,3 +45,26 @@ def test_parse_line_reads_events_and_ignores_other_output():
     assert parse_line(PREFIX + 'not json') is None
     assert parse_line(PREFIX + '[1, 2]') is None
     assert parse_line(PREFIX + '{"no_event": 1}') is None
+
+
+def _stop_with_gui(gui_pid: str):
+    import os
+    import subprocess
+    import sys
+    from app.progress import GUI_PID_ENV
+    code = ("import os; from app.progress import GUI_PID_ENV, stop_with_gui; stop_with_gui(); "
+            "print(GUI_PID_ENV in os.environ)")
+    return subprocess.run([sys.executable, '-c', code], env={**os.environ, GUI_PID_ENV: gui_pid},
+                          capture_output=True, text=True, cwd=Path(__file__).parents[1])
+
+
+def test_stop_with_gui_runs_on_while_the_gui_does():
+    import os
+    result = _stop_with_gui(str(os.getpid()))  # this test is the 'GUI': it runs
+    assert result.returncode == 0 and result.stdout.strip() == 'False'  # not passed on to its own children
+
+
+@pytest.mark.skipif(not sys.platform.startswith('linux'), reason='Linux only')
+def test_stop_with_gui_stops_when_the_gui_is_gone():
+    result = _stop_with_gui('1')  # not its parent: the GUI ended already
+    assert result.returncode == 1 and 'has closed' in result.stderr

@@ -91,6 +91,15 @@ def test_option_form_round_trip(app):
     assert changed == ['s']
 
 
+def test_option_form_keeps_precise_floats_and_survives_wrong_types(app):
+    from gui.widgets import OptionForm
+    specs = [OptionSpec('n', 'int', 3), OptionSpec('f', 'float', 0.5), OptionSpec('a', 'float', 0.0, auto='strength')]
+    form = OptionForm(specs, {'n': None, 'f': 0.0005, 'a': 0.12345})
+    assert form.values() == {'n': 3, 'f': 0.0005, 'a': 0.12345}  # not rounded to 3 decimals; None -> the default
+    form.set_values({'n': 'many', 'f': [1], 'a': 'x'})
+    assert form.values() == {'n': 3, 'f': 0.5}  # wrong types -> the defaults (auto for 'a')
+
+
 def test_session_creates_the_gui_config_from_the_profile(app, profile):
     from gui.session import open_session
     session, error = open_session(profile)

@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QImageReader, QPainter, QPen, QPixmap
+from PySide6.QtGui import QColor, QFont, QImageIOHandler, QImageReader, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (QFileDialog, QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QScrollArea,
                                QStackedWidget, QVBoxLayout, QWidget)
 
@@ -66,12 +66,20 @@ class PictureView(QWidget):
         """The picture's width / height."""
         if self.rendered is not None and self.rendered.height:
             return self.rendered.width / self.rendered.height
-        size = QImageReader(str(self.picture.path)).size()
-        return size.width() / size.height() if size.isValid() and size.height() else 4 / 3
+        reader = QImageReader(str(self.picture.path))
+        size = reader.size()
+        if not size.isValid() or not size.height():
+            return 4 / 3
+        if reader.transformation() & QImageIOHandler.TransformationRotate90:  # EXIF: shown turned a quarter
+            size.transpose()
+        return size.width() / size.height()
 
     def original(self) -> QPixmap:
         if self._original is None:
-            self._original = QPixmap(str(self.picture.path))
+            # turned as its EXIF orientation says, as the preview process (OpenCV) reads it: else the boxes are off
+            reader = QImageReader(str(self.picture.path))
+            reader.setAutoTransform(True)
+            self._original = QPixmap.fromImage(reader.read())
         return self._original
 
     # ---------------------------------------------------------------- what is shown
@@ -412,8 +420,9 @@ class PreviewPanel(QFrame):
 
     # ---------------------------------------------------------------- the profile and the process
 
-    def set_profile(self, profile: str, censor_config: Path) -> None:
-        if self.client is not None and self.client.profile == profile:
+    def set_profile(self, profile: str, censor_config: Path, restart: bool = False) -> None:
+        """Use this profile; restart: also when it is the same one (its models may have changed)."""
+        if self.client is not None and self.client.profile == profile and not restart:
             return
         self.deactivate()
         if self.client is not None:

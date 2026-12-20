@@ -65,6 +65,14 @@ def app_windows(display, skip_windows: set[int] = frozenset(), skip_pids: set[in
     return out
 
 
+def _emit(event: dict) -> None:
+    """emit_event, ignoring a closed stdout (the GUI is gone; reading stdin notices that and quits)."""
+    try:
+        emit_event(event)
+    except (BrokenPipeError, ValueError):  # ValueError: stdout already closed
+        pass
+
+
 def read_commands(lines, on_command: Callable[[dict], None]) -> None:
     """Pass every valid command in lines (e.g. sys.stdin) to on_command; invalid lines are logged."""
     for line in lines:
@@ -98,9 +106,16 @@ class OverlayControl:
         self._timer = QTimer()
         self._timer.timeout.connect(self.report_state)
         self._timer.start(STATE_INTERVAL_MS)
-        threading.Thread(target=read_commands, args=(sys.stdin, app._bridge.control.emit), daemon=True,
-                         name='overlay-control').start()
+        threading.Thread(target=self._read_stdin, daemon=True, name='overlay-control').start()
         self.report_state()
+
+    def _read_stdin(self) -> None:
+        """Pass the commands on to the Qt thread; stdin closed means the GUI is gone, so overlay quits."""
+        try:
+            read_commands(sys.stdin, self.app._bridge.control.emit)
+        finally:
+            logger.info("Overlay control: the GUI closed the connection, stopping.")
+            self.app._bridge.quit_requested.emit()
 
     def close(self) -> None:
         self._timer.stop()
@@ -151,7 +166,7 @@ class OverlayControl:
         state = self.state()
         if force or state != self._last_state:
             self._last_state = state
-            emit_event(state)
+            _emit(state)
 
     def open_windows(self) -> list[dict[str, Any]]:
         """The application windows a user can censor: not the overlays, panels or the program controlling us."""
@@ -160,7 +175,7 @@ class OverlayControl:
 
     def message(self, text: str, level: str = 'warning') -> None:
         """Something the user should see (e.g. why a window was not censored)."""
-        emit_event({'event': 'overlay_message', 'level': level, 'text': text})
+        _emit({'event': 'overlay_message', 'level': level, 'text': text})
 
     def report_open_windows(self) -> None:
-        emit_event({'event': 'open_windows', 'windows': self.open_windows()})
+        _emit({'event': 'open_windows', 'windows': self.open_windows()})

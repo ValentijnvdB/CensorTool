@@ -10,7 +10,7 @@ import constants
 import init
 from app import init_app
 from app.config import ProfileError
-from app.progress import FORMATS as PROGRESS_FORMATS
+from app.progress import FORMATS as PROGRESS_FORMATS, stop_with_gui
 
 
 def format_time(total_ms: float) -> str:
@@ -415,6 +415,7 @@ def main():
                      "'python main.py overlay -- celluloid --new-window video.mp4'.")
     argv, command = split_command(sys.argv[1:])
     args = parser.parse_args(argv)
+    stop_with_gui()
     if command is not None:
         if args.mode != 'overlay':
             parser.error("a command after -- can only be used with overlay mode")

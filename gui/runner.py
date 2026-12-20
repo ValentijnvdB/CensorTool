@@ -10,7 +10,7 @@ from typing import Optional
 from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, QTimer, Signal
 
 import constants
-from app.progress import parse_line
+from app.progress import GUI_PID_ENV, parse_line
 
 STOP_TIMEOUT_MS = 8000  # after asking a mode to stop, kill it if it is still running after this
 
@@ -19,6 +19,7 @@ def _environment() -> QProcessEnvironment:
     env = QProcessEnvironment.systemEnvironment()
     env.insert('PYTHONUNBUFFERED', '1')  # output (and progress) arrives while it runs, not at exit
     env.insert('PYTHONIOENCODING', 'utf-8')
+    env.insert(GUI_PID_ENV, str(os.getpid()))  # the process stops when the GUI does (app.progress.stop_with_gui)
     return env
 
 

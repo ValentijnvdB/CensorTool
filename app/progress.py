@@ -21,12 +21,33 @@ same way:
 from __future__ import annotations
 
 import json
+import os
+import signal
 import sys
 from pathlib import Path
 from typing import Any, Optional
 
 PREFIX = '@censortool-progress '
 FORMATS = ('bar', 'json')  # bar: the normal tqdm progress bar
+GUI_PID_ENV = 'CENSORTOOL_GUI_PID'  # set by the GUI (gui/runner.py) for the processes it starts
+
+
+def stop_with_gui() -> None:
+    """
+    For a process the GUI started: on Linux, get Ctrl+C (SIGINT, as the GUI's Stop sends) when the GUI process ends,
+    also when it crashes or is killed, so no mode keeps running without anything to stop it. Elsewhere nothing.
+    """
+    gui_pid = os.environ.pop(GUI_PID_ENV, None)  # popped: processes this one starts don't belong to the GUI
+    if not gui_pid or not sys.platform.startswith('linux'):
+        return
+    import ctypes
+    try:
+        libc = ctypes.CDLL(None, use_errno=True)
+        libc.prctl(1, signal.SIGINT, 0, 0, 0)  # PR_SET_PDEATHSIG
+    except (OSError, AttributeError):
+        return
+    if str(os.getppid()) != gui_pid:  # the GUI ended before prctl
+        raise SystemExit("The GUI that started this process has closed.")
 
 
 def parse_line(line: str) -> Optional[dict[str, Any]]:

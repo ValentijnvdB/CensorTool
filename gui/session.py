@@ -116,5 +116,5 @@ def open_session(profile: str, parent: Optional[QObject] = None) -> tuple[Option
     """A session for the profile, or None and the reason it cannot be opened."""
     try:
         return ProfileSession(profile, parent), ''
-    except ProfileError as e:
+    except (ProfileError, OSError, ValueError) as e:
         return None, str(e)
