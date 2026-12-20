@@ -47,7 +47,8 @@ _DEBUG = _style('debug', 'Draws the outline, label and score instead of censorin
                 {'color': _COLOR})
 
 _CUSTOM = {
-    **_style('custom', 'A style installed on the server, in a folder of its custom_styles_dir. Python backend only. '
+    **_style('custom', 'A style installed on the server, in a folder of its custom_styles_dir (style.py for the python '
+                       'backend, style.cpp for the cpp backend). '
                        'The other keys are the style\'s own options.',
              {'name': {'type': 'string', 'pattern': r'^[A-Za-z0-9_][A-Za-z0-9_.-]*$',
                        'description': 'The style\'s folder name.'}}),

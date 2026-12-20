@@ -38,10 +38,16 @@ focused window is the terminal itself, so give a delay in seconds (`--focused 3`
 meantime. Overlay mode stops with an error when the desktop or a panel has the focus. Each start is a separate
 overlay mode with its own tray icon. `--focused` can be combined with `--auto`, but not with `--window` or `--`.
 
+## In the GUI
+
+Started from the [GUI](../gui.md), you can choose windows to censor before the start (**Windows to censor**), and
+the Overlay page lists the censored windows while overlay mode runs, with buttons
+to add windows (by clicking one, or from a list of the open windows) and to stop censoring them, like the tray menu.
+
 ## Tray menu
 
 A tray icon has *Add window...*, *Stop censoring* (a list of the censored windows), *Hidden windows* (see
-[below](#several-windows)), *Auto mode*, *Always censor a program...*, *Reload configs* and *Quit*; without a system
+[below](#several-windows)), *Auto mode*, *Always censor a program...*, *Open censor config* (with `--ui`), *Reload configs* and *Quit*; without a system
 tray, stop it with Ctrl+C. Started with `--window`, `--focused` or `--` (and without `--auto`), overlay mode stops when the last
 censored window is closed. Otherwise it keeps running in the tray so you can add a window, also when you cancel the
 first click or close the last censored window. A window you stop censoring isn't censored automatically again until it
@@ -93,5 +99,6 @@ and reports what fails.
 | `-- <command>` | - | Start this program and censor its window. Must come last. |
 | `--curtain` | off | With `-- <command>`: cover the screens while the program starts. |
 | `--auto [PROGRAM ...]` | off | Auto mode: censor every window of the programs in `overlay_auto_programs` (`config.yml`) and of the programs given here. |
+| `--ui` (`--gui`) | off | Also open the GUI's censor config window, to change what is censored while the mode runs. See [--ui](../gui.md#changing-the-censor-config-of-a-mode-started-from-the-command-line). |
 
 The [general arguments](../../README.md#usage) (`--profile`, `--debug`, ...) work as well.

@@ -15,8 +15,9 @@ With `--vcam` the output goes to a virtual camera instead of a window, so it can
 [pyvirtualcam](https://github.com/letmaik/pyvirtualcam#supported-virtual-cameras) (OBS on Windows and macOS,
 v4l2loopback on Linux).
 
-In the window, press `q` to quit and `r` to reload the configs. Changes to `config.yml` and `censor_config.yml`
-are also picked up as soon as they are saved, so you can tune the censoring while it runs. `pipeline.yml` is only
+In the window, press `q` to quit, `r` to reload the configs and `c` to open the censor config window (with
+`--ui`). Changes to `config.yml` and `censor_config.yml` are also picked up as soon as they are saved, so you can tune
+the censoring while it runs. `pipeline.yml` is only
 read at startup.
 
 Real-time censoring works on a CPU, but a GPU makes it a lot smoother. The capture region, input size and other live
@@ -31,5 +32,6 @@ settings are described in [config.md](../config.md#live-webcam-and-overlay). If 
 | `--vcam` | off | Output to a virtual camera instead of a window. |
 | `--vcam-w`, `--vcam-h` | `1920`, `1080` | Virtual camera size. |
 | `--vcam-fps` | `10` | Virtual camera frame rate. |
+| `--ui` (`--gui`) | off | Also open the GUI's censor config window, to change what is censored while the mode runs. See [--ui](../gui.md#changing-the-censor-config-of-a-mode-started-from-the-command-line). |
 
 The [general arguments](../../README.md#usage) (`--profile`, `--debug`, ...) work as well.

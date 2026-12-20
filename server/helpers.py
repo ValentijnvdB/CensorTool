@@ -21,9 +21,13 @@ from core.backend import cc
 from core.censor_config import Shape, censor_config_from_dict
 from core.config_utils import collect_warnings, did_you_mean
 
-from app.config import (CensorConfigError, CustomStyleBuildError, check_client_censor_config,
-                        current_profile, make_image_pipeline, read_censor_config_from_file, refresh_custom_styles,
-                        resolve_stickers_dir, uses_custom_styles)
+from loguru import logger
+
+from app.config import (CensorConfigError, CustomStyleBuildError, censor_config_file_hash,
+                        censor_config_pipeline_errors, pipeline_errors as config_pipeline_errors,
+                        check_client_censor_config, current_profile, make_image_pipeline, read_censor_config_from_file,
+                        read_censor_config_from_file_w_hash, refresh_custom_styles, resolve_stickers_dir,
+                        uses_custom_styles)
 from core.boxes import is_sticker_file
 from . import utils, server_config
 from .errors import ApiError, CONFIG_NOT_ALLOWED, GIF_MESSAGE, INVALID_CONFIG, INVALID_IMAGE, USE_CENSOR_VIDEO
@@ -37,6 +41,11 @@ _started_at: float | None = None
 # Censor config used when a request does not provide one.
 # Both backends treat a job without a config as detection-only (nothing is censored).
 _default_censor_config: dict | None = None
+# Hash of the censor config file it was read from; the file is reread when it changes (checked at most every
+# CENSOR_CONFIG_CHECK_INTERVAL seconds), like live mode does. None: not read from a file (no reloading).
+_default_censor_config_hash: str | None = None
+_last_censor_config_check = 0.0
+CENSOR_CONFIG_CHECK_INTERVAL = 0.5
 
 
 @dataclass(eq=False)
@@ -89,8 +98,9 @@ _video_lock: asyncio.Lock | None = None
 
 
 def start_pipeline(debug: bool):
-    global _debug, _image_pipeline, _video_pipeline, _default_censor_config, _started_at
+    global _debug, _image_pipeline, _video_pipeline, _default_censor_config, _started_at, _default_censor_config_hash
     _default_censor_config = read_censor_config_from_file()
+    _default_censor_config_hash = censor_config_file_hash()
     # 'p': independent models run in parallel, as in the app's live mode (faster frames for /censor_frame)
     _image_pipeline = make_image_pipeline(mode='p')
     _image_pipeline.start()
@@ -142,6 +152,7 @@ def get_default_censor_config() -> dict:
     if _default_censor_config is None:
         raise RuntimeError("The pipeline has not been started.")
 
+    reload_default_censor_config_if_changed()
     config = copy.deepcopy(_default_censor_config)
 
     def strip(style):
@@ -176,36 +187,12 @@ class ConfigCheck:
 
 
 def pipeline_errors(parsed, warnings: list[str], pipeline=None) -> list[str]:
-    """
-    Checks a parsed censor config against the models of a pipeline (the server's one by default): unknown labels
-    are warnings; clip_to targets that no model produces, and shape MASK or clip_to on a detect model, are errors.
-    """
+    """app.config.pipeline_errors, with the server's pipeline by default."""
     if pipeline is None:
         pipeline = _image_pipeline
     if pipeline is None:
         return []
-    labels = dict(pipeline.labels)
-    graph = pipeline.graph
-
-    def is_segmentation(label: str) -> bool:
-        return bool(graph.stage(labels[label]).polygons)
-
-    errors = []
-    for label, box in parsed.features_to_censor.items():
-        if label not in labels:
-            warnings.append(f"No model produces label '{label}'{did_you_mean(label, labels)}; it is never censored.")
-            continue
-        if box.shape == Shape.MASK and not is_segmentation(label):
-            errors.append(f"shape MASK for '{label}' needs a segmentation model, but '{labels[label]}' is a "
-                          f"detect model.")
-        for target in box.clip_to:
-            if target not in labels:
-                errors.append(f"clip_to of '{label}': no model produces label '{target}'"
-                              f"{did_you_mean(target, labels)}.")
-            elif not is_segmentation(target):
-                errors.append(f"clip_to of '{label}': '{target}' comes from detect model '{labels[target]}'; "
-                              f"clip_to needs a segmentation model.")
-    return errors
+    return config_pipeline_errors(parsed, warnings, pipeline)
 
 
 def inspect_censor_config(config: Any) -> ConfigCheck:
@@ -342,9 +329,43 @@ def unique_path(directory: Path, name: str) -> Path:
             i += 1
 
 
+def reload_default_censor_config_if_changed(force: bool = False) -> bool:
+    """
+    Reread the profile's censor config if its file changed, so edits (e.g. from the GUI) apply without a restart.
+    An invalid file is logged and the previous config is kept until the file changes again.
+
+    :return: whether the config was reloaded
+    """
+    global _default_censor_config, _default_censor_config_hash, _last_censor_config_check
+    if _default_censor_config_hash is None:
+        return False
+    now = time.monotonic()
+    if not force and now - _last_censor_config_check < CENSOR_CONFIG_CHECK_INTERVAL:
+        return False
+    _last_censor_config_check = now
+    try:
+        was_read, config, new_hash = read_censor_config_from_file_w_hash(prev_hash=_default_censor_config_hash)
+    except OSError as e:  # e.g. replaced right now; try again at the next check
+        logger.debug(f"Could not check the censor config for changes: {e}")
+        return False
+    _default_censor_config_hash = new_hash
+    if not was_read:
+        return False
+    errors = censor_config_pipeline_errors(config, _image_pipeline) if _image_pipeline is not None else []
+    if errors:  # it would fail every request: keep the previous one until the file changes again
+        logger.error(f"Keeping the previous censor config: the changed one cannot be used with this profile's "
+                     f"models: {'; '.join(errors)}")
+        return False
+    _default_censor_config = config
+    logger.info("The censor config changed: requests without their own config use the new one.")
+    return True
+
+
 def _current_default_censor_config() -> dict | None:
-    """The profile's censor config, with its custom styles rebuilt when their style.cpp changed (cpp backend)."""
+    """The profile's censor config (reread when its file changed), with its custom styles rebuilt when their
+    style.cpp changed (cpp backend)."""
     global _default_censor_config
+    reload_default_censor_config_if_changed()
     _default_censor_config = refresh_custom_styles(_default_censor_config)
     return _default_censor_config
 

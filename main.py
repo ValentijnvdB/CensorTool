@@ -10,6 +10,7 @@ import constants
 import init
 from app import init_app
 from app.config import ProfileError
+from app.progress import FORMATS as PROGRESS_FORMATS, stop_with_gui
 
 
 def format_time(total_ms: float) -> str:
@@ -83,9 +84,11 @@ def parse_input_path(input_path: Path, recursive: bool) -> dict[Literal['imgs', 
     return files
 
 
-def censor_files(input_path: Path, output_path: Path, recursive: bool, skip_videos: bool = False, **kwargs):
+def censor_files(input_path: Path, output_path: Path, recursive: bool, skip_videos: bool = False,
+                 progress_format: str = 'bar', **kwargs):
     """Censor the images and videos (and GIFs) in input_path. skip_videos: censor only the images."""
     from app.image import censor_images
+    from app.progress import Progress
     from app.video import censor_videos
 
     if skip_videos and input_path is not None and input_path.is_file() and is_video(input_path):
@@ -96,6 +99,8 @@ def censor_files(input_path: Path, output_path: Path, recursive: bool, skip_vide
         input_files = parse_input_path(input_path, recursive)
     except Exception as e:
         logger.error(e)
+        if progress_format == 'json':
+            sys.exit(1)  # a program reading the progress must not mistake this for an empty run
         return
 
     if skip_videos and input_files['videos']:
@@ -108,6 +113,9 @@ def censor_files(input_path: Path, output_path: Path, recursive: bool, skip_vide
     start_time = time.perf_counter_ns()
     images = input_files['imgs']
     videos = input_files['videos']
+    progress = Progress(enabled=progress_format == 'json')
+    progress.start(len(images), len(videos))
+    kwargs['progress'] = progress
 
     if len(images) > 0:
         logger.info("Censoring images...")
@@ -117,6 +125,7 @@ def censor_files(input_path: Path, output_path: Path, recursive: bool, skip_vide
         logger.info("Censoring videos...")
         censor_videos(input_files['videos'], output_path, **kwargs)
         logger.info("Done with videos.")
+    progress.done()
 
     stop_time = time.perf_counter_ns()
     total_ms = (stop_time - start_time) / 1000000
@@ -130,11 +139,12 @@ def start_live_censor(device_id: int, use_vcam: bool, vcam_width: int, vcam_heig
 
 
 def start_overlay_censor(window_ids: list[int] | None, censor_config: Path | str, command: list[str] | None,
-                         curtain: bool, auto: list[str] | None, focused: float | None = None):
+                         curtain: bool, auto: list[str] | None, focused: float | None = None,
+                         control: bool = False):
     from app.live.overlay import start_overlay_censor
     try:
         start_overlay_censor(window_ids, censor_config, command=command, curtain=curtain, auto=auto,
-                             focused=focused)
+                             focused=focused, control=control)
     except (RuntimeError, ValueError) as e:
         logger.error(str(e))
         sys.exit(1)
@@ -232,7 +242,7 @@ def select_profile() -> str:
         sys.exit(130)
 
 
-GET_TARGETS = ('labels', 'profiles', 'censor_styles', 'censor_config', 'config', 'pipeline')
+GET_TARGETS = ('labels', 'label_models', 'profiles', 'censor_styles', 'censor_config', 'config', 'pipeline')
 GET_FILE_TARGETS = ('censor_config', 'config', 'pipeline')
 
 
@@ -268,9 +278,11 @@ def print_censor_styles(profile: str | None, censor_config_file: str | None, pip
               f"python, style.cpp for cpp): {'; '.join(unusable)}", file=sys.stderr, flush=True)
 
 
-def print_labels():
+def print_labels(as_json: bool = False):
     """Print every label the profile's models can produce (the labels usable in censor_config.yml), one per line
-    after a header line."""
+    after a header line. as_json (get label_models): one JSON object instead, label -> {"model": the model that
+    produces it, "segmentation": whether it has outlines, so it can be a clip_to target or use shape mask}."""
+    import json
     import os
     from app.config import make_image_pipeline
 
@@ -284,6 +296,11 @@ def print_labels():
         sys.stdout.flush()
         os.dup2(stdout_fd, 1)
         os.close(stdout_fd)
+    if as_json:
+        labels = pipeline.labels
+        print(json.dumps({label: {'model': model, 'segmentation': bool(pipeline.graph.stage(model).polygons)}
+                          for label, model in sorted(labels.items())}), flush=True)
+        return
     print('ALL VALID LABELS:')
     print('\n'.join(sorted(pipeline.labels)), flush=True)
 
@@ -295,10 +312,12 @@ def get_mode_overview():
         "'webcam': real time webcam censoring. "
         "'overlay': censor windows in place (Linux/X11; Windows untested). "
         "'http': start the http server. "
+        "'ui' (or 'gui'): open the GUI (needs requirements-ui.txt). "
         "'init': create the data folders. "
         "'validate': check which modes work on this machine. "
         "'get': print something and exit: 'get labels' (the labels of the profile's models, usable in the censor "
-        "config), 'get profiles' (the available profiles), 'get censor_styles' (the censor styles the profile's "
+        "config), 'get label_models' (the same as JSON, with the model of each label and whether it is a "
+        "segmentation label), 'get profiles' (the available profiles), 'get censor_styles' (the censor styles the profile's "
         "backend can use, custom ones as 'custom, <name>'), or 'get censor_config', 'get config' or 'get pipeline' "
         "(the contents of the profile's censor_config.yml, config.yml or pipeline.yml)."
     )
@@ -341,6 +360,8 @@ def main():
     overlay_parser.add_argument('--focused', nargs='?', const=0.0, default=None, type=delay_arg, metavar='SECONDS',
                                 help='Censor the window that has the focus, after waiting SECONDS (default 0). For '
                                      'starting overlay mode from a shortcut or another program.')
+    # internal: commands on stdin and the windows reported on stdout, for the GUI (app/live/overlay_control.py)
+    overlay_parser.add_argument('--overlay-control', action='store_true', help=argparse.SUPPRESS)
     overlay_parser.add_argument('--curtain', action='store_true',
                                 help='With a command after --: cover the screens while the program starts, so its '
                                      'window is never visible uncensored.')
@@ -356,6 +377,18 @@ def main():
                         help='Whether to only analyze the images and videos (does not apply censoring).')
     flags_parser.add_argument("-r", "--recursive", action='store_true', help="Recursively censor all files subdirectories of the input directory.")
     flags_parser.add_argument('--debug', action='store_true', help='Whether to enable debug mode.')
+    flags_parser.add_argument('--ui', '--gui', dest='ui', action='store_true',
+                              help="Live, webcam, overlay and http: also open the GUI's censor config window, to "
+                                   "change what is censored while the mode runs. The mode uses the GUI's censor "
+                                   "config of the profile (configs/_gui/<profile>/censor_config.yml), so it cannot be "
+                                   "combined with --censor-config. Needs requirements-ui.txt.")
+    # internal: 'ui --censor-window <pid>' is the censor config window of a mode started with --ui
+    flags_parser.add_argument('--censor-window', type=int, default=None, help=argparse.SUPPRESS)
+    flags_parser.add_argument('--censor-window-no-tray', action='store_true', help=argparse.SUPPRESS)
+    flags_parser.add_argument('--progress', default='bar', choices=PROGRESS_FORMATS,
+                              help="File mode: 'bar' shows a progress bar, 'json' prints one machine-readable line "
+                                   "per finished file instead (for programs that run CensorTool, see "
+                                   "app/progress.py).")
 
     # server arguments
     server_parser = parser.add_argument_group(title='Server arguments')
@@ -382,6 +415,7 @@ def main():
                      "'python main.py overlay -- celluloid --new-window video.mp4'.")
     argv, command = split_command(sys.argv[1:])
     args = parser.parse_args(argv)
+    stop_with_gui()
     if command is not None:
         if args.mode != 'overlay':
             parser.error("a command after -- can only be used with overlay mode")
@@ -393,6 +427,8 @@ def main():
             parser.error("use either --focused or a command after --, not both")
     elif args.curtain:
         parser.error("--curtain needs a command after --")
+    if args.overlay_control and args.mode != 'overlay':
+        parser.error("--overlay-control can only be used with overlay mode")
     if args.auto is not None and args.mode != 'overlay':
         parser.error("--auto can only be used with overlay mode")
     if args.focused is not None:
@@ -411,6 +447,19 @@ def main():
     elif args.target is not None:
         parser.error(f"unexpected argument {args.target!r} (only get mode takes one)")
 
+    if args.ui:
+        from gui import companion
+        if args.mode not in companion.UI_MODES:
+            parser.error("--ui can only be used with live, webcam, overlay and http mode")
+        if args.censor_config is not None:
+            parser.error("--ui edits the GUI's censor config of the profile, so it cannot be combined with "
+                         "--censor-config. Leave out one of them.")
+        problem = companion.missing_requirements()
+        if problem:
+            parser.error(problem)
+    if args.censor_window is not None and args.mode not in ('ui', 'gui'):
+        parser.error("--censor-window is only used by the GUI")
+
     if args.mode == 'validate':
         run_validate(args, argv)
 
@@ -418,8 +467,22 @@ def main():
         print_profiles()
         return
 
+    if args.mode in ('ui', 'gui'):
+        # the GUI runs every mode in its own process; it does not load a profile itself
+        from gui.app import run
+        sys.exit(run(args.profile, censor_window_for=args.censor_window, tray=not args.censor_window_no_tray))
+
     # Initialize the censor app
     profile = args.profile if args.profile is not None else select_profile()
+
+    ui_window = None
+    if args.ui:
+        from gui import companion
+        try:
+            profile = companion.profile_name(profile)
+            args.censor_config = str(companion.prepare_censor_config(profile))
+        except (ProfileError, ValueError, OSError) as e:
+            parser.error(str(e))
 
     if args.mode == 'get' and args.target == 'censor_styles':
         try:
@@ -444,7 +507,7 @@ def main():
     setup_logging(args.debug)
 
     if args.mode == 'get':
-        print_labels()
+        print_labels(as_json=args.target == 'label_models')
         return
 
     input_path = Path(args.input)
@@ -452,6 +515,20 @@ def main():
 
     init.init_dirs(input_path, output_path)
 
+    if args.ui:
+        logger.info(f"Using the GUI's censor config: {args.censor_config}")
+        # overlay mode has its own tray icon, with 'Open censor config'
+        ui_window = companion.start_window(profile, tray=args.mode != 'overlay')
+    try:
+        run_mode(args, input_path, output_path, command)
+    finally:
+        if ui_window is not None:
+            companion.stop_window(ui_window)
+
+    logger.info("Done")
+
+
+def run_mode(args, input_path: Path, output_path: Path, command: list[str] | None) -> None:
     ############ Start the correct mode ############
     if args.mode in ['init']:
         pass  # already created all dirs above
@@ -482,7 +559,8 @@ def main():
 
     elif args.mode in ['overlay']:
         start_overlay_censor(window_ids=args.window, censor_config=args.censor_config, command=command,
-                             curtain=args.curtain, auto=args.auto, focused=args.focused)
+                             curtain=args.curtain, auto=args.auto, focused=args.focused,
+                             control=args.overlay_control)
 
     elif args.mode in ['f', 'file', 'files']:
         censor_files(
@@ -492,16 +570,19 @@ def main():
             override_cache=args.override_cache,
             skip_existing=args.skip_existing,
             only_analyze=args.only_analyze,
-            censor_config=args.censor_config
+            censor_config=args.censor_config,
+            progress_format=args.progress,
         )
 
     elif args.mode in ['http', 'https']:
         serve_http(args.host, args.port, args.ssl_cert, args.ssl_key, args.ssl, args.debug)
 
+    elif args.mode == 'preview':  # internal: the GUI's preview (app/preview.py), commands on stdin
+        from app.preview import run_preview
+        run_preview(args.censor_config)
+
     else:
         raise ValueError(f'Unknown mode: {args.mode}')
-
-    logger.info("Done")
 
 
 if __name__ == '__main__':

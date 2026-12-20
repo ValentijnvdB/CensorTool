@@ -23,7 +23,8 @@ configs/
 | `censor_config.yml` | What is censored and how. | [censor_config.md](censor_config.md) |
 
 A profile needs all three files. Changes to `config.yml` and `censor_config.yml` are picked up while live, webcam
-or overlay censoring runs; `pipeline.yml` is only read at startup.
+or overlay censoring runs, and changes to `censor_config.yml` also while the HTTP server runs; `pipeline.yml` is
+only read at startup.
 
 ### Picking a profile
 
@@ -46,8 +47,12 @@ Both use the Python backend on the CPU; set `backend` and `device` in their `pip
 
 ### Your own profiles
 
-To make your own profile, copy one of the included profiles to `configs/<name>/` and edit the files. Profiles
-other than `nudity` and `privacy` are ignored by git, so your own profiles stay out of the repository.
+To make your own profile, copy one of the included profiles to `configs/<name>/` and edit the files (or use
+**Duplicate** and **Profile settings** in the [GUI](gui.md)). Profiles other than `nudity` and `privacy` are ignored
+by git, so your own profiles stay out of the repository.
+
+Folders whose name starts with `_` are not profiles. The GUI keeps its settings in `configs/_gui/`, see
+[What the GUI changes](gui.md#what-the-gui-changes).
 
 ## Folders
 
@@ -62,7 +67,7 @@ All folders below are relative to the working directory, see [Instances](#instan
 | `data/logs/` | Log files. |
 | `cache/` | Cached detections (`images/`, `videos/`, `server/`). Safe to delete. |
 | `models/` | The [models](models.md). |
-| `configs/` | The profiles. |
+| `configs/` | The profiles, and the GUI's settings (`configs/_gui/`). |
 | `certs/` | The [HTTPS certificate and key](modes/http.md#https). |
 
 `python main.py init` creates the data folders.

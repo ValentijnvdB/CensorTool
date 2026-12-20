@@ -3,7 +3,7 @@ from typing import Literal
 
 import numpy as np
 
-Command = Literal['quit', 'reload']
+Command = Literal['quit', 'reload', 'censor_config']  # censor_config: show the --ui censor config window
 
 
 class OutputDevice(ABC):

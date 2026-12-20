@@ -28,5 +28,6 @@ How many frames per second of a video are run through the models is set with `vi
 | `--skip-existing` | off | Skip files that already exist in the output folder. |
 | `--skip-videos` | off | Censor only the images; skip videos and GIFs. With a single video or GIF as input, nothing is censored (a message says so). |
 | `--only-analyze` | off | Only detect (fills the cache), don't censor. |
+| `--progress` | `bar` | `bar`: a progress bar. `json`: one machine-readable line per finished file instead, for programs that run CensorTool (format in `app/progress.py`). |
 
 The [general arguments](../../README.md#usage) (`--profile`, `--debug`, ...) work as well.

@@ -1,0 +1,3 @@
+# Describes the style's options for the GUI's settings form (see docs/censor_config.md, options.yml).
+# ai_remove has no options: its ComfyUI settings are in settings.yml in this folder (the GUI edits them under the
+# gear › Custom styles).
