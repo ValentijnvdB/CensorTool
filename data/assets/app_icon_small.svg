@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <!-- CensorTool app icon, 64 px and below: the same face with bolder strokes -->
+  <rect width="64" height="64" rx="14" fill="#D42A2A"/>
+  <ellipse cx="32" cy="33" rx="16" ry="20" fill="none" stroke="#FFFFFF" stroke-width="5.5"/>
+  <path d="M25.5 42.5q6.5 4.5 13 0" fill="none" stroke="#FFFFFF" stroke-width="4.5" stroke-linecap="round"/>
+  <rect x="9" y="23" width="46" height="11" rx="1" fill="#18181B"/>
+</svg>

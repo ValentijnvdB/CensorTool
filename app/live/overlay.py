@@ -464,24 +464,14 @@ class OverlayApp:
         return Bridge()
 
     def _make_tray(self):
-        from PySide6.QtCore import Qt
-        from PySide6.QtGui import QAction, QColor, QIcon, QPainter, QPixmap
+        from PySide6.QtGui import QAction
         from PySide6.QtWidgets import QMenu, QSystemTrayIcon
+
+        from gui.icon import app_icon
 
         if not QSystemTrayIcon.isSystemTrayAvailable():
             logger.warning("No system tray found: stop overlay mode with Ctrl+C in the terminal.")
             return None
-
-        pixmap = QPixmap(64, 64)
-        pixmap.fill(Qt.transparent)
-        painter = QPainter(pixmap)
-        painter.setRenderHint(QPainter.Antialiasing)
-        painter.setBrush(QColor(168, 93, 253))
-        painter.setPen(Qt.NoPen)
-        painter.drawEllipse(4, 4, 56, 56)
-        painter.setBrush(QColor(20, 20, 20))
-        painter.drawRect(14, 26, 36, 12)  # a censor bar
-        painter.end()
 
         menu = QMenu()
         self._actions = []
@@ -512,7 +502,7 @@ class OverlayApp:
         add_action(menu, 'Quit', self.quit)
         self._menu = menu
 
-        tray = QSystemTrayIcon(QIcon(pixmap))
+        tray = QSystemTrayIcon(app_icon())
         tray.setToolTip('CensorTool overlay')
         tray.setContextMenu(menu)
         tray.activated.connect(lambda reason: menu.popup(tray.geometry().center())

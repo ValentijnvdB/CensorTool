@@ -37,6 +37,8 @@ log_path = data_root / 'logs'
 
 init_screen_image = assets_path / 'init_screen.png'
 failed_screen = assets_path / 'failed_screen.png'
+app_icon = assets_path / 'app_icon.svg'  # 128 px and up
+app_icon_small = assets_path / 'app_icon_small.svg'  # 64 px and below: bolder strokes
 
 cache_root = instance_dir / 'cache'
 image_cache_path = cache_root / 'images'

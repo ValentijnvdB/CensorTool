@@ -8,8 +8,10 @@ from typing import Optional
 def _application():
     from PySide6.QtWidgets import QApplication
     from gui import theme
+    from gui.icon import app_icon
     app = QApplication.instance() or QApplication(sys.argv[:1])
     app.setApplicationName('CensorTool')
+    app.setWindowIcon(app_icon())
     app.setStyle('Fusion')
     app.setStyleSheet(theme.STYLE_SHEET)
     return app
@@ -35,24 +37,6 @@ def run(profile: Optional[str] = None, censor_window_for: Optional[int] = None, 
     return app.exec()
 
 
-def tray_icon_pixmap():
-    """The censor config window's tray icon: a censor bar on the GUI's accent color."""
-    from PySide6.QtCore import Qt
-    from PySide6.QtGui import QColor, QPainter, QPixmap
-    from gui import theme
-    pixmap = QPixmap(64, 64)
-    pixmap.fill(Qt.transparent)
-    painter = QPainter(pixmap)
-    painter.setRenderHint(QPainter.Antialiasing)
-    painter.setBrush(QColor(theme.ACCENT))
-    painter.setPen(Qt.NoPen)
-    painter.drawRoundedRect(4, 4, 56, 56, 14, 14)
-    painter.setBrush(QColor(20, 20, 20))
-    painter.drawRect(14, 26, 36, 12)
-    painter.end()
-    return pixmap
-
-
 def _run_censor_window(app, profile: Optional[str], mode_pid: int, tray: bool) -> int:
     """
     The censor config window of a mode started with --ui. Closing it leaves a tray icon to open it again (without
@@ -62,10 +46,11 @@ def _run_censor_window(app, profile: Optional[str], mode_pid: int, tray: bool) -
     import threading
 
     from PySide6.QtCore import QEvent, QObject, QTimer, Signal
-    from PySide6.QtGui import QAction, QIcon
+    from PySide6.QtGui import QAction
     from PySide6.QtWidgets import QMenu, QMessageBox, QSystemTrayIcon
 
     from gui.censor_window import CensorConfigWindow
+    from gui.icon import app_icon
     from gui.companion import SHOW, process_alive
     from gui.model import state as gui_state
     from gui.session import open_session
@@ -98,7 +83,7 @@ def _run_censor_window(app, profile: Optional[str], mode_pid: int, tray: bool) -
 
     icon = None
     if tray and QSystemTrayIcon.isSystemTrayAvailable():
-        icon = QSystemTrayIcon(QIcon(tray_icon_pixmap()))
+        icon = QSystemTrayIcon(app_icon())
         icon.setToolTip(f"Censor config: {session.profile}")
         menu = QMenu()
         open_action = QAction('Open censor config', menu)
