@@ -2,7 +2,7 @@
 
 ```
 pip install -r requirements-ui.txt   # once: PySide6 and ruamel.yaml
-python main.py ui                    # or: python main.py gui
+python main.py                       # or: python main.py ui / python main.py gui
 python main.py ui --profile privacy  # start with this profile selected
 ```
 

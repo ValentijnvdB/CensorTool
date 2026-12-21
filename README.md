@@ -114,6 +114,8 @@ python main.py ui                    # or: python main.py gui
 python main.py <mode> [arguments]
 ```
 
+Without a mode (`python main.py`) the GUI opens.
+
 | Mode | Description | Docs |
 |------|-------------|------|
 | `file` (`f`, `files`) | Censor the images and videos in the input folder (or a single file). | [file](docs/modes/file.md) |
@@ -121,7 +123,7 @@ python main.py <mode> [arguments]
 | `webcam` | Censor a webcam in real time. | [webcam](docs/modes/live.md) |
 | `overlay` | Censor a window in place, in real time (Linux with X11). | [overlay](docs/modes/overlay.md) |
 | `http` (`https`) | Start the HTTP server. | [http](docs/modes/http.md) |
-| `ui` (`gui`) | Open the GUI (needs `requirements-ui.txt`). | [GUI](docs/gui.md) |
+| `ui` (`gui`) | Open the GUI (needs `requirements-ui.txt`). The default when no mode is given. | [GUI](docs/gui.md) |
 | `init` | Create the data folders. | |
 | `validate` | Check which features work on this machine. | [validate](docs/modes/validate.md) |
 | `get labels` | Print the labels the profile's models produce (after an `ALL VALID LABELS:` line, one per line) and exit. | |

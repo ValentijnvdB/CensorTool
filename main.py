@@ -312,7 +312,7 @@ def get_mode_overview():
         "'webcam': real time webcam censoring. "
         "'overlay': censor windows in place (Linux/X11; Windows untested). "
         "'http': start the http server. "
-        "'ui' (or 'gui'): open the GUI (needs requirements-ui.txt). "
+        "'ui' (or 'gui'): open the GUI (needs requirements-ui.txt); the default when no mode is given. "
         "'init': create the data folders. "
         "'validate': check which modes work on this machine. "
         "'get': print something and exit: 'get labels' (the labels of the profile's models, usable in the censor "
@@ -325,7 +325,8 @@ def get_mode_overview():
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", default='http', help=f"The mode to use. {get_mode_overview()}")
+    parser.add_argument("mode", nargs='?', default='gui',
+                        help=f"The mode to use; without one the GUI opens. {get_mode_overview()}")
     parser.add_argument("target", nargs='?', default=None, metavar='WHAT',
                         help=f"For get mode: what to print, one of {', '.join(GET_TARGETS)}.")
     parser.add_argument('-i', '--input', default=constants.uncensored_path, help='Path to input file or directory.')
@@ -410,7 +411,7 @@ def main():
     validate_parser.add_argument('--all-profiles', action='store_true',
                                  help='Check every profile in configs/ instead of one.')
 
-    parser.usage = '%(prog)s mode [WHAT] [options] [-- command ...]'
+    parser.usage = '%(prog)s [mode [WHAT]] [options] [-- command ...]'
     parser.epilog = ("overlay mode: everything after -- is a program to start and censor, e.g. "
                      "'python main.py overlay -- celluloid --new-window video.mp4'.")
     argv, command = split_command(sys.argv[1:])
