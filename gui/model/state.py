@@ -8,6 +8,7 @@ from . import paths
 from .censor import COPY_PARTS
 from .files import read_yaml_dict, write_yaml
 from .modes import MODES, complete_values
+from .transfer import DEFAULT_PARTS, TRANSFER_PARTS
 
 
 PREVIEW_WIDTH = (260, 1400)  # what the docked preview can be dragged to
@@ -20,6 +21,7 @@ class GuiState:
     profile: Optional[str] = None
     mode_values: dict[str, dict[str, Any]] = field(default_factory=dict)  # mode -> its settings
     copy_parts: list[str] = field(default_factory=lambda: list(COPY_PARTS))
+    transfer_parts: list[str] = field(default_factory=lambda: list(DEFAULT_PARTS))  # 'Copy from profile'
     hide_disabled: bool = False
     sidebar_collapsed: bool = False
     sidebar_width: int = 340  # the censor config window's sidebar, as dragged
@@ -52,6 +54,8 @@ class GuiState:
                                  if m in MODES and isinstance(v, dict)}
         if isinstance(d.get('copy_parts'), list):
             state.copy_parts = [p for p in COPY_PARTS if p in d['copy_parts']]
+        if isinstance(d.get('transfer_parts'), list):
+            state.transfer_parts = [p for p in TRANSFER_PARTS if p in d['transfer_parts']]
         for key in ('hide_disabled', 'sidebar_collapsed', 'preview_docked') + DISPLAY_KEYS:
             if isinstance(d.get(key), bool):
                 setattr(state, key, d[key])

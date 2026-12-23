@@ -50,6 +50,27 @@ def _label(text: str, name: str) -> QLabel:
     return label
 
 
+class ShrinkingButton(QPushButton):
+    """A button that shows a symbol instead of its text when there is no room for it."""
+
+    def __init__(self, text: str, symbol: str):
+        super().__init__(text)
+        self._text, self._symbol = text, symbol
+        self._full = self.sizeHint()
+        self.setMinimumWidth(40)
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        if self.text() == self._text:
+            self._full = super().sizeHint()
+        return self._full  # also while the symbol is shown, so the text comes back when there is room
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        text = self._text if self.width() >= self.sizeHint().width() else self._symbol
+        if text != self.text():
+            self.setText(text)
+
+
 class SwitchTile(Tile):
     """A tile with an on/off switch in its corner."""
     switched = Signal(bool)
@@ -366,6 +387,11 @@ class CensorConfigWindow(QWidget):
         self.copy_button.customContextMenuRequested.connect(self._copy_menu)
         self.copy_button.clicked.connect(self._copy_clicked)
         header.addWidget(self.copy_button)
+        self.transfer_button = ShrinkingButton('Copy from profile…', '⇊')
+        self.transfer_button.setToolTip('Copy from profile: copy censor settings and background pictures from another profile,\n'
+                                        'for the features both profiles have.')
+        self.transfer_button.clicked.connect(self._copy_from_profile)
+        header.addWidget(self.transfer_button)
         sort = QPushButton('Sort')
         sort.setToolTip('Drag the features to arrange them, or sort them once.')
         sort_menu = QMenu(sort)
@@ -1280,6 +1306,18 @@ class CensorConfigWindow(QWidget):
             box.toggled.connect(save_parts)
         copy.clicked.connect(lambda: (menu.close(), self._cancel_copy(), self._start_copy()))
         menu.exec(self.copy_button.mapToGlobal(pos))
+
+    def _copy_from_profile(self) -> None:
+        from gui.transfer_dialog import TransferDialog
+        self._cancel_copy()
+        if self._global_dialog is not None:
+            self._global_dialog.close()  # undoing a copy replaces the config it edits
+            self._global_dialog = None
+        dialog = TransferDialog(self.session, self.state, self.save_state, self.catalog.styles, self)
+        if dialog.exec() == QDialog.Accepted:
+            self._load_catalog()  # undoing a copy can bring back another custom styles folder
+            self._session_changed()
+        dialog.deleteLater()
 
     # ------------------------------------------------------------ global settings
 

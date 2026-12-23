@@ -80,6 +80,18 @@ half a second, without a restart.
 - **Copy**: copies settings from the selected feature to another one. Select the source, press **Copy**, then click
   the target. **Esc** or pressing Copy again cancels. By default everything is copied; right-click Copy to choose
   what (style, border, overlay, inverse, shape and advanced settings). The choice is remembered.
+- **Copy from profile…** (**⇊** when there is little room): copies settings from another profile to this one, once;
+  the profiles stay independent.
+  - Choose what to copy: which features are censored, how they are censored (off by default), the names you gave the
+    features, the background pictures of the features, and those of the style, Border, Overlay and Inverse tiles. The
+    choice is remembered.
+  - Only features with exactly the same label in both profiles change (the models' label, not the name you gave it).
+    A shared feature that is off in the other profile is switched off here too. A censor style this profile can't use
+    is not copied. A feature without its own name or picture in the other profile keeps the one it has here.
+  - **What changes** lists everything before you press **Apply**, including the skipped features.
+  - **Undo last copy**, in the same window, puts back the settings and pictures from before the last copy. Changes
+    made after that copy are lost too.
+  - Only profiles that have been opened in the GUI can be copied from.
 - **⚙** (gear): settings, in three tabs.
   - **Censoring**: settings for all features of the profile: the inverse censor style, forced inverse censoring,
     merging overlapping areas and borders, the watermark, and the stickers and custom styles folders.
@@ -174,13 +186,13 @@ last change wins.
 | File | What |
 |------|------|
 | `configs/<profile>/config.yml`, `pipeline.yml` | Only when Save is pressed in Profile settings. |
-| `configs/_gui/gui.yml` | The GUI's own state: last mode and profile, mode settings, what Copy copies, Hide disabled, the General settings, and the sidebar, split bar and preview layout. |
+| `configs/_gui/gui.yml` | The GUI's own state: last mode and profile, mode settings, what Copy and Copy from profile copy, Hide disabled, the General settings, and the sidebar, split bar and preview layout. |
 | `configs/_gui/<profile>/gui_censor.yml` | The GUI's censor settings for the profile, including each style's remembered settings. |
 | `configs/_gui/<profile>/censor_config.yml` | A normal [censor config](censor_config.md), made from `gui_censor.yml`; the modes get it with `--censor-config`. |
 | `configs/_gui/<profile>/cache.yml` | The labels of the profile's models, until `pipeline.yml` changes. |
 | `configs/_gui/<profile>/backgrounds/` | The background pictures of the tiles; a picture is deleted when no tile uses it any more. |
 | `configs/_gui/<profile>/preview/` | Copies of the pictures in the preview, with `pictures.yml` (their order and names). |
-| `configs/_gui/<profile>/backup/` | The previous `config.yml` / `pipeline.yml`, from the last save in Profile settings. |
+| `configs/_gui/<profile>/backup/` | The previous `config.yml` / `pipeline.yml`, from the last save in Profile settings; in `before_copy/`, the censor settings and pictures from before the last Copy from profile. |
 | a custom style's `settings.yml` | Only when changed on the ⚙ › **Custom styles** tab. |
 
 Folders in `configs/` whose name starts with `_` are not profiles. The profile's own `censor_config.yml` is never

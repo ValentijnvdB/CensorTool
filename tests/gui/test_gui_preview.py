@@ -204,6 +204,7 @@ def test_never_uncensored_and_clicking_an_area_selects_its_feature(window, fake_
 
 def test_the_docked_width_is_remembered(window, fake_client):
     w = window
+    w.resize(1450, 800)  # room for the header's buttons next to it
     w.state.preview_width = 500
     w.preview_button.setChecked(True)
     _settle()
